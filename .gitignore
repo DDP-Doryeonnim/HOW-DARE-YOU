@@ -1,0 +1,16 @@
+# OS 및 편집기 임시 파일
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+
+# Python 캐시 및 가상환경
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 내부 스크립트 수집 리포트 및 대용량 원본 투하 폴더
+assets/_fetch_report.json
+assets/raw/

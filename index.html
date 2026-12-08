@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>How Dare You?! — 성하체통 (하후담/장삼 시점 원작 완전판)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 상단 고정 HUD 헤더 (height 고정, 0px 흔들림) -->
+    <header class="hud-header">
+      <div class="hud-left">
+        <div class="brand-crest" title="성하체통 — How Dare You?!">勅</div>
+        <div class="brand-info">
+          <div class="brand-title-row">
+            <span class="brand-title">성하체통</span>
+            <span id="sceneBadge" class="scene-badge">Ch.1 · Scene 1-1</span>
+          </div>
+          <div class="xp-row">
+            <span id="levelBadge" class="level-pill">Lv.1</span>
+            <div class="xp-track"><div id="xpFill" class="xp-fill"></div></div>
+            <span id="xpText" class="xp-text">0/100</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="res-pill energy-pill" title="생성기 탭 에너지 (2분당 1 회복)">
+          <span class="res-icon">⚡</span>
+          <div class="res-stack">
+            <span id="energyValue" class="res-val">1000</span>
+            <span id="energyTimer" class="res-sub">MAX</span>
+          </div>
+          <button id="btnRefillEnergy" class="mini-plus-btn" type="button" title="은자 45로 에너지 +100 충전">+</button>
+        </div>
+
+        <div class="res-pill coin-pill" title="황실 은자">
+          <span class="res-icon">🪙</span>
+          <span id="coinValue" class="res-val">50</span>
+        </div>
+
+        <button id="btnArchive" class="hud-icon-btn" type="button" title="황실 서고 아카이브">
+          <span>서고</span>
+          <span id="archiveCount" class="count-chip">0/23</span>
+        </button>
+
+        <button id="btnSettings" class="hud-icon-btn" type="button" title="설정 및 백업">설정</button>
+      </div>
+    </header>
+
+    <!-- 메인 분할 워크스페이스 -->
+    <main class="main-stage">
+      <!-- 좌측/상단: 16:9 씬 스틸컷 뷰어 + 다중 턴 비주얼 노벨 대화창 -->
+      <section class="story-pane" aria-label="스토리 장면 뷰어">
+        <div class="scene-viewer-wrap">
+          <div class="scene-frame-16x9">
+            <img id="sceneStillImg" class="scene-still-img" alt="씬 스틸컷" />
+            <div class="scene-vignette"></div>
+
+            <!-- 씬 제목 오버레이 -->
+            <div class="scene-header-overlay">
+              <span id="chapterTitleOverlay" class="chapter-chip">Chapter 1 · 폭군의 침전과 암호 접선</span>
+              <h1 id="sceneTitleOverlay" class="scene-title-text">〈폭군의 침전 — "How are you?"〉</h1>
+            </div>
+
+            <!-- 발화자 초상화 레이어 (3:4) -->
+            <div id="portraitStage" class="portrait-stage">
+              <div id="portraitPrimaryWrap" class="portrait-card hidden">
+                <img id="portraitPrimaryImg" alt="인물 초상화" />
+                <span id="portraitPrimaryName" class="portrait-tag"></span>
+              </div>
+              <div id="portraitSecondaryWrap" class="portrait-card hidden">
+                <img id="portraitSecondaryImg" alt="인물 초상화" />
+                <span id="portraitSecondaryName" class="portrait-tag"></span>
+              </div>
+            </div>
+
+            <!-- 진행 페이즈 배지 -->
+            <div id="phaseBadge" class="phase-badge">도입부</div>
+          </div>
+        </div>
+
+        <!-- 다중 턴 비주얼 노벨 대화창 (도입부 / 클라이맥스 활성) -->
+        <div id="vnPanel" class="vn-panel">
+          <div class="vn-top-row">
+            <div class="vn-speaker-group">
+              <span id="vnSpeakerName" class="vn-speaker-name">지문</span>
+              <span id="vnSpeakerSub" class="vn-speaker-sub"></span>
+            </div>
+            <div class="vn-tools">
+              <span id="vnProgress" class="vn-progress">1 / 3</span>
+              <button id="btnVnAuto" class="vn-mini-btn" type="button">자동</button>
+              <button id="btnVnLog" class="vn-mini-btn" type="button">로그</button>
+              <button id="btnVnSkip" class="vn-mini-btn" type="button">건너뛰기</button>
+            </div>
+          </div>
+
+          <div id="vnTextBox" class="vn-text-box" role="button" tabindex="0" aria-label="다음 대사로 진행">
+            <p id="vnText" class="vn-text"></p>
+            <span id="vnCaret" class="vn-caret">▼</span>
+          </div>
+
+          <div class="vn-bottom-row">
+            <span id="vnHint" class="vn-hint">대화창 클릭 또는 Space/Enter로 진행</span>
+            <button id="btnVnNext" class="btn-imperial-primary" type="button">다음 ▶</button>
+          </div>
+        </div>
+
+        <!-- 머지 미션 진행 시 표시되는 씬 조합 가이드 & 무한 야사 모드 전환기 -->
+        <div id="missionGuidePanel" class="mission-guide-panel hidden">
+          <div class="guide-header">
+            <span id="guideTitle" class="guide-title">현재 씬 핵심 결실 조합식</span>
+            <div class="guide-actions">
+              <button id="btnReplayIntro" class="vn-mini-btn" type="button">도입 대사 다시보기</button>
+              <button id="btnOpenLogFromMerge" class="vn-mini-btn" type="button">대사 로그</button>
+            </div>
+          </div>
+
+          <div id="crossRecipeBox" class="cross-recipe-box"></div>
+
+          <!-- 무한 야사 모드 전용 씬 생성기 교체 바 -->
+          <div id="freePlayBar" class="freeplay-bar hidden">
+            <label for="freePlaySelect" class="freeplay-label">무한 야사 테마 전환:</label>
+            <select id="freePlaySelect" class="freeplay-select"></select>
+            <button id="btnApplyFreePlayScene" class="vn-mini-btn accent" type="button">생성기 소환</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 우측/하단: 고정 높이 의뢰 바 + PixiJS 7레이어 보드 + 고정 높이 하단 바 -->
+      <section class="board-pane" aria-label="머지 보드 영역">
+        <!-- 의뢰 바 (납품 버튼 높이 사전 고정 -> 0px 흔들림) -->
+        <div class="orders-bar-wrap">
+          <div id="ordersList" class="orders-list"></div>
+        </div>
+
+        <!-- PixiJS v8 WebGL 보드 캔버스 마운트 -->
+        <div id="boardWrap" class="board-wrap">
+          <div id="pixiMount" class="pixi-mount"></div>
+          <!-- 대화 진행 중 보드 클릭 방지 오버레이 (선택적 집중 유도) -->
+          <div id="boardLockOverlay" class="board-lock-overlay hidden">
+            <div class="lock-card">
+              <p id="boardLockMsg">스토리 대화를 완료하면 현재 씬의 머지 미션이 시작됩니다.</p>
+              <button id="btnSkipToMerge" class="btn-imperial-gold" type="button">대사 건너뛰고 머지 시작</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 하단 고정 액션/선택 정보 바 (height 고정, 0px 흔들림) -->
+        <footer class="bottom-bar">
+          <div id="inspectorBox" class="inspector-box">
+            <div id="inspectorIcon" class="inspector-icon"></div>
+            <div class="inspector-meta">
+              <div id="inspectorName" class="inspector-name">생성기를 탭하여 아이템을 소환하세요</div>
+              <div id="inspectorDesc" class="inspector-desc">같은 아이템을 드래그해 합치고 Lv.4 두 종을 크로스 머지하세요</div>
+            </div>
+            <div id="inspectorActions" class="inspector-actions"></div>
+          </div>
+
+          <div class="control-btns">
+            <button id="btnGiftQueue" class="btn-gift" type="button" disabled title="보관함에서 아이템 꺼내기">
+              <span>보관함</span>
+              <span id="giftCountBadge" class="gift-count">0</span>
+            </button>
+            <button id="btnAutoMerge" class="btn-auto-merge" type="button" title="승급 → 크로스 → 정제 3단계 우선순위 자동 머지">
+              <span>✦ 자동 머지</span>
+            </button>
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <!-- 보드 외곽 비누적 단일 토스트 (Non-Stacking) -->
+    <div id="toastBar" class="toast-bar" aria-live="polite"></div>
+  </div>
+
+  <!-- 모달 1: 황실 서고 아카이브 (갤러리) -->
+  <div id="archiveModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="archiveModalTitle">
+    <div class="modal-panel modal-large">
+      <div class="modal-header">
+        <div>
+          <h2 id="archiveModalTitle">황실 서고 아카이브</h2>
+          <p id="archiveSubtitle" class="modal-sub">클리어한 씬의 스틸컷과 원작 대사 전문을 영구 열람합니다.</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="archiveModal" type="button">✕</button>
+      </div>
+      <div id="archiveGrid" class="archive-grid"></div>
+      <div id="archiveReader" class="archive-reader hidden"></div>
+    </div>
+  </div>
+
+  <!-- 모달 2: 대사 로그 -->
+  <div id="logModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="logModalTitle">현재 씬 대사 로그</h2>
+        <button class="modal-close-btn" data-close-modal="logModal" type="button">✕</button>
+      </div>
+      <div id="dialogueLogBody" class="log-body"></div>
+    </div>
+  </div>
+
+  <!-- 모달 3: 설정 및 세이브 백업 -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">환경 설정 및 세이브 백업</h2>
+        <button class="modal-close-btn" data-close-modal="settingsModal" type="button">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-row">
+          <label for="chkSfx">효과음 (절차적 합성음)</label>
+          <input id="chkSfx" type="checkbox" checked />
+        </div>
+        <div class="setting-row">
+          <label for="rngVolume">효과음 음량</label>
+          <input id="rngVolume" type="range" min="0" max="1" step="0.05" value="0.7" />
+        </div>
+        <div class="setting-row">
+          <label for="chkBgm">배경음악 (assets/audio/bgm.mp3)</label>
+          <input id="chkBgm" type="checkbox" checked />
+        </div>
+        <div class="setting-row">
+          <label for="rngTypeSpeed">대사 타자기 속도 (ms)</label>
+          <input id="rngTypeSpeed" type="range" min="10" max="50" step="2" value="22" />
+        </div>
+
+        <hr class="modal-divider" />
+
+        <div class="backup-block">
+          <div class="backup-title">이식형 세이브 백업 코드 (UTF-8 Base64)</div>
+          <textarea id="txtBackupCode" class="backup-textarea" rows="3" placeholder="백업 코드 내보내기 또는 붙여넣기 후 복원..."></textarea>
+          <div class="backup-actions">
+            <button id="btnExportBackup" class="vn-mini-btn accent" type="button">코드 생성·복사</button>
+            <button id="btnImportBackup" class="vn-mini-btn" type="button">코드 복원</button>
+          </div>
+        </div>
+
+        <hr class="modal-divider" />
+
+        <div class="stats-summary" id="statsSummary"></div>
+
+        <div class="danger-zone">
+          <button id="btnResetGame" class="btn-danger" type="button">처음부터 새로 시작 (세이브 초기화)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1275 @@
+/**
+ * How Dare You?! (성하체통 — 하후담/장삼 시점 원작 완전판)
+ * 단방향 상태 파이프라인 조율기 (Config -> Engine -> Store -> Render -> SFX)
+ * - 씬 도입부 -> 동적 머지 미션 -> 클라이맥스 대사 -> 아카이브 영구 해금 -> 다음 씬 진급
+ * - 전 씬 완주 후 무한 야사(Free Play) 모드 자동 개방
+ * - 2단계 무깜빡임 스틸컷·초상화 로더 (즉시 내장 궁중 아트 -> 200 OK 실사 PNG 인플레이스 교체)
+ */
+
+import {
+  ENERGY_CONFIG,
+  GENERATOR_LEVELS,
+  getItemMeta,
+  getSceneCrossId,
+  getSceneTreeKeys,
+  getXpProgress,
+} from './config.js';
+import {
+  activateGenerator,
+  applyOfflineEnergyRegen,
+  autoMergeAll,
+  claimGiftFromQueue,
+  consumeEnergyItem,
+  deliverOrder,
+  enterFreePlayMode,
+  findMatchingBoardCells,
+  getNextEnergyCountdownMs,
+  performDrop,
+  refillEnergyWithCoins,
+  refreshGeneratorCooldowns,
+  sellBoardItem,
+  setupSceneBoard,
+  upgradeGenerator,
+} from './engine.js';
+import {
+  BoardRenderer,
+  getFallbackPortraitDataUrl,
+  getFallbackSceneDataUrl,
+  renderItemIconSvg,
+} from './render.js';
+import { sfx } from './sfx.js';
+import {
+  exportBackupCode,
+  importBackupCode,
+  loadState,
+  resetState,
+  saveState,
+} from './store.js';
+import {
+  CHARACTERS,
+  STORY_SCENES,
+  getChapterById,
+} from './story.js';
+
+// ================== 앱 전역 상태 ==================
+let state = loadState();
+let renderer = null;
+let selectedKey = null;
+
+// 비주얼 노벨 대화 컨트롤러 상태
+const vn = {
+  lines: [],
+  index: 0,
+  fullText: '',
+  shownLen: 0,
+  typingTimer: null,
+  autoPlay: false,
+  autoTimer: null,
+  replayOnly: false,
+  spokenLog: [],
+};
+
+// 2단계 무깜빡임 DOM 이미지 프로브 캐시
+const probedDomImages = new Map(); // url -> boolean (true: 200 OK 실사 존재)
+
+let toastTimer = null;
+
+// ================== DOM 엘리먼트 참조 ==================
+const dom = {
+  sceneBadge: document.getElementById('sceneBadge'),
+  levelBadge: document.getElementById('levelBadge'),
+  xpFill: document.getElementById('xpFill'),
+  xpText: document.getElementById('xpText'),
+  energyValue: document.getElementById('energyValue'),
+  energyTimer: document.getElementById('energyTimer'),
+  coinValue: document.getElementById('coinValue'),
+  archiveCount: document.getElementById('archiveCount'),
+
+  sceneStillImg: document.getElementById('sceneStillImg'),
+  chapterTitleOverlay: document.getElementById('chapterTitleOverlay'),
+  sceneTitleOverlay: document.getElementById('sceneTitleOverlay'),
+  phaseBadge: document.getElementById('phaseBadge'),
+  portraitPrimaryWrap: document.getElementById('portraitPrimaryWrap'),
+  portraitPrimaryImg: document.getElementById('portraitPrimaryImg'),
+  portraitPrimaryName: document.getElementById('portraitPrimaryName'),
+  portraitSecondaryWrap: document.getElementById('portraitSecondaryWrap'),
+  portraitSecondaryImg: document.getElementById('portraitSecondaryImg'),
+  portraitSecondaryName: document.getElementById('portraitSecondaryName'),
+
+  vnPanel: document.getElementById('vnPanel'),
+  vnSpeakerName: document.getElementById('vnSpeakerName'),
+  vnSpeakerSub: document.getElementById('vnSpeakerSub'),
+  vnProgress: document.getElementById('vnProgress'),
+  vnTextBox: document.getElementById('vnTextBox'),
+  vnText: document.getElementById('vnText'),
+  vnCaret: document.getElementById('vnCaret'),
+  vnHint: document.getElementById('vnHint'),
+  btnVnAuto: document.getElementById('btnVnAuto'),
+  btnVnLog: document.getElementById('btnVnLog'),
+  btnVnSkip: document.getElementById('btnVnSkip'),
+  btnVnNext: document.getElementById('btnVnNext'),
+
+  missionGuidePanel: document.getElementById('missionGuidePanel'),
+  guideTitle: document.getElementById('guideTitle'),
+  crossRecipeBox: document.getElementById('crossRecipeBox'),
+  btnReplayIntro: document.getElementById('btnReplayIntro'),
+  btnOpenLogFromMerge: document.getElementById('btnOpenLogFromMerge'),
+  freePlayBar: document.getElementById('freePlayBar'),
+  freePlaySelect: document.getElementById('freePlaySelect'),
+  btnApplyFreePlayScene: document.getElementById('btnApplyFreePlayScene'),
+
+  ordersList: document.getElementById('ordersList'),
+  pixiMount: document.getElementById('pixiMount'),
+  boardLockOverlay: document.getElementById('boardLockOverlay'),
+  boardLockMsg: document.getElementById('boardLockMsg'),
+  btnSkipToMerge: document.getElementById('btnSkipToMerge'),
+
+  inspectorIcon: document.getElementById('inspectorIcon'),
+  inspectorName: document.getElementById('inspectorName'),
+  inspectorDesc: document.getElementById('inspectorDesc'),
+  inspectorActions: document.getElementById('inspectorActions'),
+
+  btnGiftQueue: document.getElementById('btnGiftQueue'),
+  giftCountBadge: document.getElementById('giftCountBadge'),
+  btnAutoMerge: document.getElementById('btnAutoMerge'),
+  btnRefillEnergy: document.getElementById('btnRefillEnergy'),
+  btnArchive: document.getElementById('btnArchive'),
+  btnSettings: document.getElementById('btnSettings'),
+
+  toastBar: document.getElementById('toastBar'),
+
+  archiveModal: document.getElementById('archiveModal'),
+  archiveSubtitle: document.getElementById('archiveSubtitle'),
+  archiveGrid: document.getElementById('archiveGrid'),
+  archiveReader: document.getElementById('archiveReader'),
+
+  logModal: document.getElementById('logModal'),
+  dialogueLogBody: document.getElementById('dialogueLogBody'),
+
+  settingsModal: document.getElementById('settingsModal'),
+  chkSfx: document.getElementById('chkSfx'),
+  rngVolume: document.getElementById('rngVolume'),
+  chkBgm: document.getElementById('chkBgm'),
+  rngTypeSpeed: document.getElementById('rngTypeSpeed'),
+  txtBackupCode: document.getElementById('txtBackupCode'),
+  btnExportBackup: document.getElementById('btnExportBackup'),
+  btnImportBackup: document.getElementById('btnImportBackup'),
+  statsSummary: document.getElementById('statsSummary'),
+  btnResetGame: document.getElementById('btnResetGame'),
+};
+
+// ================== 유틸리티: 단일 비누적 토스트 & 2단계 이미지 로더 ==================
+
+function showToast(msg) {
+  if (!dom.toastBar) return;
+  dom.toastBar.textContent = msg;
+  dom.toastBar.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    dom.toastBar.classList.remove('show');
+  }, 2400);
+}
+
+/**
+ * 2단계 무깜빡임 DOM 이미지 바인더:
+ * 1) 즉시 내장 궁중 벡터/캔버스 폴백 이미지를 표시
+ * 2) 실제 PNG 파일 존재 여부를 1회 비동기 프로브하여 200 OK일 때만 인플레이스 교체
+ */
+function applyFlickerFreeImage(imgEl, realPath, fallbackDataUrl) {
+  if (!imgEl) return;
+  if (!realPath) {
+    imgEl.src = fallbackDataUrl;
+    return;
+  }
+
+  if (probedDomImages.get(realPath) === true) {
+    imgEl.src = realPath;
+    return;
+  }
+
+  // 1단계: 즉시 완성 폴백 표시 (빈 화면/깜빡임 제로)
+  imgEl.src = fallbackDataUrl;
+
+  if (probedDomImages.get(realPath) === false) {
+    return;
+  }
+
+  // 2단계: 백그라운드 프로브 (이미지 객체 프리로드로 200 OK 확인)
+  const probe = new Image();
+  probe.onload = () => {
+    probedDomImages.set(realPath, true);
+    if (imgEl.dataset.targetPath === realPath) {
+      imgEl.src = realPath;
+    }
+  };
+  probe.onerror = () => {
+    probedDomImages.set(realPath, false);
+  };
+  imgEl.dataset.targetPath = realPath;
+  probe.src = realPath;
+}
+
+function getCurrentScene() {
+  if (state.freePlayMode) {
+    return STORY_SCENES.find((s) => s.id === state.freePlaySceneId) || STORY_SCENES[0];
+  }
+  const idx = Math.min(STORY_SCENES.length - 1, Math.max(0, state.currentSceneIndex || 0));
+  return STORY_SCENES[idx];
+}
+
+// ================== 비주얼 노벨 다중 턴 대화 엔진 ==================
+
+function stopVnTimers() {
+  if (vn.typingTimer) {
+    clearInterval(vn.typingTimer);
+    vn.typingTimer = null;
+  }
+  if (vn.autoTimer) {
+    clearTimeout(vn.autoTimer);
+    vn.autoTimer = null;
+  }
+}
+
+function startVnSequence(lines, options = {}) {
+  stopVnTimers();
+  vn.lines = Array.isArray(lines) ? lines : [];
+  vn.index = 0;
+  vn.replayOnly = Boolean(options.replayOnly);
+  vn.spokenLog = [];
+
+  if (vn.lines.length === 0) {
+    finishVnSequence();
+    return;
+  }
+
+  dom.vnPanel.classList.remove('hidden');
+  dom.missionGuidePanel.classList.add('hidden');
+  dom.boardLockOverlay.classList.remove('hidden');
+  dom.boardLockMsg.textContent =
+    state.scenePhase === 'climax'
+      ? '클라이맥스 대화를 마치면 다음 원작 장면으로 진급합니다.'
+      : '장면 도입부 대화를 완료하면 전용 머지 보드가 개방됩니다.';
+  dom.btnSkipToMerge.textContent =
+    state.scenePhase === 'climax' ? '클라이맥스 건너뛰기' : '대사 건너뛰고 머지 시작';
+
+  renderCurrentVnLine();
+}
+
+function renderCurrentVnLine() {
+  stopVnTimers();
+  const line = vn.lines[vn.index];
+  if (!line) {
+    finishVnSequence();
+    return;
+  }
+
+  vn.spokenLog.push(line);
+  vn.fullText = line.text || '';
+  vn.shownLen = 0;
+
+  // 발화자 네임플레이트 스타일 분기
+  dom.vnSpeakerName.className = 'vn-speaker-name';
+  dom.vnText.className = 'vn-text';
+
+  if (line.type === 'narration') {
+    dom.vnSpeakerName.textContent = '지문';
+    dom.vnSpeakerName.classList.add('narrator');
+    dom.vnSpeakerSub.textContent = getCurrentScene().code;
+    dom.vnText.classList.add('narrator-text');
+  } else if (line.type === 'system') {
+    dom.vnSpeakerName.textContent = 'System';
+    dom.vnSpeakerName.classList.add('system');
+    dom.vnSpeakerSub.textContent = '성하체통 진엔딩 달성';
+    dom.vnText.classList.add('system-text');
+  } else {
+    dom.vnSpeakerName.textContent = line.speaker || '인물';
+    const cInfo = line.charId && CHARACTERS[line.charId];
+    dom.vnSpeakerSub.textContent = cInfo ? `${cInfo.title} · ${cInfo.actor}` : '';
+  }
+
+  dom.vnProgress.textContent = `${vn.index + 1} / ${vn.lines.length}`;
+  dom.btnVnNext.textContent =
+    vn.index >= vn.lines.length - 1
+      ? state.scenePhase === 'climax' && !vn.replayOnly
+        ? '다음 장면 ▶'
+        : '머지 시작 ▶'
+      : '다음 ▶';
+
+  updateSpeakerPortraits(line);
+
+  // 타자기 효과 시작
+  dom.vnText.textContent = '';
+  dom.vnCaret.style.visibility = 'hidden';
+  const speed = Math.max(8, state.settings.typewriterSpeed || 22);
+  let tickCount = 0;
+
+  vn.typingTimer = setInterval(() => {
+    vn.shownLen += 1;
+    dom.vnText.textContent = vn.fullText.slice(0, vn.shownLen);
+    tickCount += 1;
+    if (tickCount % 4 === 0 && line.type === 'dialogue') {
+      sfx.playDialogueTick();
+    }
+    if (vn.shownLen >= vn.fullText.length) {
+      completeCurrentTyping();
+    }
+  }, speed);
+}
+
+function completeCurrentTyping() {
+  stopVnTimers();
+  vn.shownLen = vn.fullText.length;
+  dom.vnText.textContent = vn.fullText;
+  dom.vnCaret.style.visibility = 'visible';
+
+  if (vn.autoPlay) {
+    vn.autoTimer = setTimeout(() => {
+      advanceVn();
+    }, 1700);
+  }
+}
+
+function advanceVn() {
+  sfx.unlock();
+  if (vn.shownLen < vn.fullText.length) {
+    completeCurrentTyping();
+    return;
+  }
+  sfx.playTap();
+  vn.index += 1;
+  if (vn.index >= vn.lines.length) {
+    finishVnSequence();
+  } else {
+    renderCurrentVnLine();
+  }
+}
+
+function skipVnSequence() {
+  stopVnTimers();
+  // 로그 보존을 위해 남은 대사도 기록
+  for (let i = vn.index + 1; i < vn.lines.length; i++) {
+    vn.spokenLog.push(vn.lines[i]);
+  }
+  finishVnSequence();
+}
+
+function finishVnSequence() {
+  stopVnTimers();
+  dom.vnPanel.classList.add('hidden');
+  dom.missionGuidePanel.classList.remove('hidden');
+  dom.boardLockOverlay.classList.add('hidden');
+  hidePortraits();
+
+  if (vn.replayOnly) {
+    vn.replayOnly = false;
+    renderAll();
+    return;
+  }
+
+  if (state.scenePhase === 'intro') {
+    state.scenePhase = 'merge';
+    saveState(state);
+    renderAll();
+    showToast(`${getCurrentScene().code} 머지 미션 개시! Lv.4 두 종을 합성해 결실을 완성하세요.`);
+    return;
+  }
+
+  if (state.scenePhase === 'climax') {
+    const curScene = getCurrentScene();
+    if (!state.unlockedScenes.includes(curScene.id)) {
+      state.unlockedScenes.push(curScene.id);
+    }
+
+    if (state.currentSceneIndex + 1 < STORY_SCENES.length) {
+      const nextIdx = state.currentSceneIndex + 1;
+      const { scene: nextScene, refundCoins } = setupSceneBoard(state, nextIdx, {
+        resetPhase: 'intro',
+        preserveEnergyItems: true,
+      });
+      selectedKey = null;
+      renderer?.setSelectedKey(null);
+      saveState(state);
+      renderAll();
+      sfx.playSceneClear();
+      showToast(
+        `${nextScene.code} 진입!${refundCoins > 0 ? ` (잔여 물품 환급 +${refundCoins} 은자)` : ''}`
+      );
+      startVnSequence(nextScene.intro);
+    } else {
+      // Scene 8-3 진엔딩 완료 -> 무한 야사 모드 자동 개방
+      enterFreePlayMode(state, '8_3');
+      selectedKey = null;
+      renderer?.setSelectedKey(null);
+      saveState(state);
+      renderAll();
+      sfx.playSceneClear();
+      showToast('★ 전 원작 완주! [무한 야사 모드]와 [황실 서고 아카이브] 전체가 해금되었습니다!');
+    }
+  }
+}
+
+function hidePortraits() {
+  dom.portraitPrimaryWrap.classList.add('hidden');
+  dom.portraitSecondaryWrap.classList.add('hidden');
+  dom.portraitPrimaryWrap.classList.remove('speaking');
+  dom.portraitSecondaryWrap.classList.remove('speaking');
+}
+
+function updateSpeakerPortraits(line) {
+  hidePortraits();
+  if (!line || line.type === 'narration' || line.type === 'system') return;
+
+  if (line.charId === 'dual') {
+    const c1 = CHARACTERS.hahudam;
+    const c2 = CHARACTERS.yumaneum;
+    dom.portraitPrimaryWrap.classList.remove('hidden');
+    dom.portraitSecondaryWrap.classList.remove('hidden');
+    dom.portraitPrimaryWrap.classList.add('speaking');
+    dom.portraitSecondaryWrap.classList.add('speaking');
+    dom.portraitPrimaryName.textContent = c1.name;
+    dom.portraitSecondaryName.textContent = c2.name;
+    applyFlickerFreeImage(dom.portraitPrimaryImg, c1.image, getFallbackPortraitDataUrl('hahudam'));
+    applyFlickerFreeImage(dom.portraitSecondaryImg, c2.image, getFallbackPortraitDataUrl('yumaneum'));
+    return;
+  }
+
+  const cInfo = CHARACTERS[line.charId];
+  if (!cInfo) return;
+  dom.portraitPrimaryWrap.classList.remove('hidden');
+  dom.portraitPrimaryWrap.classList.add('speaking');
+  dom.portraitPrimaryName.textContent = cInfo.name;
+  applyFlickerFreeImage(
+    dom.portraitPrimaryImg,
+    cInfo.image,
+    getFallbackPortraitDataUrl(line.charId)
+  );
+}
+
+// ================== 보드 상호작용 핸들러 ==================
+
+function handleCellTap(key) {
+  sfx.unlock();
+  if (state.scenePhase !== 'merge') return;
+
+  const cell = state.board.cells[key];
+  if (!cell) {
+    selectedKey = null;
+    renderer.setSelectedKey(null);
+    renderInspector();
+    return;
+  }
+
+  const meta = getItemMeta(cell.id);
+  if (!meta) return;
+
+  // 생성기 탭 -> 8방향 BFS 스폰
+  if (meta.kind === 'generator') {
+    selectedKey = key;
+    renderer.setSelectedKey(key);
+    const res = activateGenerator(state, key, Date.now());
+    if (res.ok) {
+      saveState(state);
+      sfx.playSpawn();
+      renderer.syncState(state);
+      renderer.triggerBounce(key, 0.16, 0.22);
+      renderer.playSpawnFlight(res.fromKey, res.toKey, res.spawnId);
+      renderHud();
+      renderOrders();
+      renderInspector();
+    } else {
+      sfx.playError();
+      if (res.reason === 'cooldown') {
+        const sec = Math.max(1, Math.ceil(res.remainingMs / 1000));
+        showToast(`생성기 재충전 중입니다 (${sec}초 남음)`);
+      } else if (res.reason === 'energy') {
+        showToast('에너지가 부족합니다! 상단 [+] 버튼이나 에너지 아이템을 사용하세요.');
+      } else if (res.reason === 'full') {
+        showToast('보드가 가득 찼습니다! 아이템을 합치거나 [자동 머지]를 눌러 공간을 확보하세요.');
+      }
+      renderInspector();
+    }
+    return;
+  }
+
+  // 이미 선택된 에너지 아이템을 다시 탭하면 즉시 에너지 수령
+  if (meta.kind === 'energy' && selectedKey === key) {
+    const res = consumeEnergyItem(state, key);
+    if (res.ok) {
+      selectedKey = null;
+      renderer.setSelectedKey(null);
+      saveState(state);
+      sfx.playOrderDeliver();
+      renderer.playRewardBezier(key, 'topRight', 0xffdf70);
+      renderer.playFloatingText(key, `+${res.nominal} ⚡`, 0xffe485);
+      showToast(`${meta.name} 수령! 에너지 +${res.nominal}`);
+      renderAll();
+    }
+    return;
+  }
+
+  // 일반/특수 아이템 선택
+  selectedKey = key;
+  renderer.setSelectedKey(key);
+  sfx.playTap();
+  renderInspector();
+}
+
+function handleCellDrop(fromKey, toKey) {
+  sfx.unlock();
+  if (state.scenePhase !== 'merge') return;
+
+  const res = performDrop(state, fromKey, toKey);
+  if (res.action === 'noop') return;
+
+  if (res.action === 'locked') {
+    sfx.playError();
+    showToast(`Lv.${res.minLevel} 달성 후 조합할 수 있습니다.`);
+    return;
+  }
+
+  if (res.action === 'move' || res.action === 'swap') {
+    selectedKey = toKey;
+    renderer.setSelectedKey(toKey);
+    saveState(state);
+    sfx.playTap();
+    renderer.syncState(state);
+    renderer.triggerBounce(toKey, 0.14, 0.2);
+    renderInspector();
+    return;
+  }
+
+  if (res.action === 'merge') {
+    selectedKey = toKey;
+    renderer.setSelectedKey(toKey);
+    saveState(state);
+    renderer.syncState(state);
+
+    const meta = getItemMeta(res.resultId);
+    if (res.type === 'cross') {
+      sfx.playCrossMerge();
+      renderer.playMergeSparks(toKey, res.resultId, true);
+      renderer.playRewardBezier(toKey, 'topLeft', 0xffe27a);
+      renderer.playFloatingText(toKey, `★ ${meta?.name || '결실 완성!'}`, 0xffe894);
+      showToast(`★ 크로스 머지 성공! [${meta?.name}] 완성 — 상단 의뢰에서 납품하세요!`);
+    } else if (res.type === 'fuse' || res.type === 'gen_fuse') {
+      sfx.playFuse();
+      renderer.playMergeSparks(toKey, res.resultId, true);
+      renderer.playRewardBezier(toKey, 'topRight', 0xf6dc8b);
+      renderer.playFloatingText(toKey, `정제 +${res.coinGain}🪙 +${res.energyGain}⚡`, 0x9bffd4);
+      showToast(`중복 정제 보너스! 은자 +${res.coinGain}, 에너지 +${res.energyGain}, XP +${res.xpGain}`);
+    } else {
+      sfx.playMerge(meta?.lv || 2);
+      renderer.playMergeSparks(toKey, res.resultId, (meta?.lv || 1) >= 4);
+      if (res.newlyDiscovered) {
+        renderer.playFloatingText(toKey, `신규 발견! +${res.xpGain} XP`, 0xffe894);
+      }
+    }
+
+    if (res.levelUpInfo) {
+      handleLevelUpNotice(res.levelUpInfo);
+    }
+
+    renderAll();
+  }
+}
+
+function handleAutoMerge() {
+  sfx.unlock();
+  if (state.scenePhase !== 'merge') {
+    showToast('먼저 현재 대화를 완료해 주세요.');
+    return;
+  }
+
+  const res = autoMergeAll(state);
+  if (res.mergeCount === 0) {
+    sfx.playError();
+    showToast('현재 자동으로 합칠 수 있는 짝이 없습니다. 생성기를 탭해 보세요!');
+    return;
+  }
+
+  selectedKey = null;
+  renderer.setSelectedKey(null);
+  saveState(state);
+  renderer.syncState(state);
+
+  // 중복 제거된 셀별 FX 연출
+  for (const fx of res.fxTargets) {
+    const isBig = fx.type === 'cross' || fx.type === 'fuse';
+    renderer.playMergeSparks(fx.key, fx.resultId, isBig);
+  }
+
+  if (res.crossCount > 0) {
+    sfx.playCrossMerge();
+    showToast(`✦ 자동 머지 ${res.mergeCount}회 (핵심 결실 ${res.crossCount}개 완성! +${res.pendingXp} XP)`);
+  } else if (res.fuseCount > 0) {
+    sfx.playFuse();
+    showToast(`✦ 자동 머지 ${res.mergeCount}회 (정제 보너스 +${res.totalCoins}🪙 +${res.totalEnergy}⚡)`);
+  } else {
+    sfx.playMerge(res.maxResultLv);
+    showToast(`✦ 자동 머지 ${res.mergeCount}회 완료! (+${res.pendingXp} XP)`);
+  }
+
+  if (res.levelUpInfo) {
+    handleLevelUpNotice(res.levelUpInfo);
+  }
+
+  renderAll();
+}
+
+function handleOrderDeliver(orderId) {
+  sfx.unlock();
+  if (state.scenePhase !== 'merge') return;
+
+  const res = deliverOrder(state, orderId);
+  if (!res.ok) {
+    sfx.playError();
+    showToast('필요한 아이템이 보드에 부족합니다.');
+    return;
+  }
+
+  selectedKey = null;
+  renderer.setSelectedKey(null);
+  saveState(state);
+  sfx.playOrderDeliver();
+
+  for (const mk of res.matchedKeys) {
+    renderer.playRewardBezier(mk, 'topLeft', 0xf6dc8b);
+    renderer.playRewardBezier(mk, 'topRight', 0x6ff5bd);
+  }
+
+  if (res.levelUpInfo) {
+    handleLevelUpNotice(res.levelUpInfo);
+  }
+
+  renderAll();
+
+  if (res.wasMainMission && !state.freePlayMode) {
+    const curScene = getCurrentScene();
+    showToast(`★ ${curScene.code} 핵심 결실 납품 완료! 클라이맥스 개막`);
+    startVnSequence(curScene.climax);
+  } else {
+    showToast(
+      `의뢰 완료! +${res.order.rewards.coins} 은자, +${res.order.rewards.energy} 에너지, +${res.order.rewards.xp} XP`
+    );
+  }
+}
+
+function handleLevelUpNotice(info) {
+  if (!info) return;
+  const expandMsg = info.expanded ? ` · 보드 확장 (${info.cols}×${info.rows})` : '';
+  showToast(`★ Lv.${info.nextLevel} 승급! (+${info.bonusCoins}🪙 +${info.bonusEnergy}⚡${expandMsg})`);
+  renderer?.resize(state.board.cols, state.board.rows);
+}
+
+// ================== UI 렌더링 (HUD / 스토리 / 의뢰 / 인스펙터) ==================
+
+function renderHud() {
+  const scene = getCurrentScene();
+  const xpInfo = getXpProgress(state.xp);
+
+  dom.sceneBadge.textContent = state.freePlayMode
+    ? `무한 야사 · ${scene.code}`
+    : `Ch.${scene.chapter} · ${scene.code}`;
+  dom.levelBadge.textContent = `Lv.${state.level}`;
+  dom.xpFill.style.width = `${Math.round(xpInfo.ratio * 100)}%`;
+  dom.xpText.textContent = `${xpInfo.current}/${xpInfo.needed}`;
+  dom.energyValue.textContent = `${state.energy}`;
+  dom.coinValue.textContent = `${state.coins}`;
+  dom.archiveCount.textContent = `${state.unlockedScenes.length}/${STORY_SCENES.length}`;
+
+  if (state.energy >= ENERGY_CONFIG.max) {
+    dom.energyTimer.textContent = 'MAX';
+  } else {
+    const remMs = getNextEnergyCountdownMs(state, Date.now());
+    const totalSec = Math.ceil(remMs / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = String(totalSec % 60).padStart(2, '0');
+    dom.energyTimer.textContent = `+1 (${m}:${s})`;
+  }
+
+  // 보관함 버튼
+  const qLen = state.giftQueue?.length || 0;
+  dom.giftCountBadge.textContent = `${qLen}`;
+  dom.btnGiftQueue.disabled = qLen === 0;
+}
+
+function renderStoryStage() {
+  const scene = getCurrentScene();
+  const chapter = getChapterById(scene.chapter);
+
+  dom.chapterTitleOverlay.textContent = `Chapter ${chapter.id} · ${chapter.title} (${chapter.episodes})`;
+  dom.sceneTitleOverlay.textContent = scene.title;
+  dom.phaseBadge.textContent = state.freePlayMode
+    ? '무한 야사'
+    : state.scenePhase === 'intro'
+      ? '도입부'
+      : state.scenePhase === 'climax'
+        ? '클라이맥스'
+        : '머지 미션';
+
+  applyFlickerFreeImage(dom.sceneStillImg, scene.image, getFallbackSceneDataUrl(scene));
+
+  // 크로스 머지 조합 가이드 갱신
+  const [t1Key, t2Key] = getSceneTreeKeys(scene.id);
+  const t1Lv4 = getItemMeta(`${t1Key}_4`);
+  const t2Lv4 = getItemMeta(`${t2Key}_4`);
+  const crossMeta = getItemMeta(getSceneCrossId(scene.id));
+
+  dom.guideTitle.textContent = state.freePlayMode
+    ? `무한 야사 조합식 (${scene.code})`
+    : `${scene.code} 핵심 결실 조합식`;
+
+  dom.crossRecipeBox.innerHTML = `
+    <div class="recipe-formula">
+      <div class="recipe-node">
+        ${renderItemIconSvg(t1Lv4.id, 34)}
+        <div class="recipe-node-name">${t1Lv4.name}</div>
+        <div class="recipe-node-sub">${scene.tree1.name} Lv.4</div>
+      </div>
+      <span class="recipe-op">+</span>
+      <div class="recipe-node">
+        ${renderItemIconSvg(t2Lv4.id, 34)}
+        <div class="recipe-node-name">${t2Lv4.name}</div>
+        <div class="recipe-node-sub">${scene.tree2.name} Lv.4</div>
+      </div>
+      <span class="recipe-op">=</span>
+      <div class="recipe-node">
+        ${renderItemIconSvg(crossMeta.id, 36)}
+        <div class="recipe-node-name" style="color:#f6dc8b">★ ${crossMeta.name}</div>
+        <div class="recipe-node-sub">씬 핵심 결실</div>
+      </div>
+    </div>
+    <div class="tree-chains">
+      <div class="tree-chain-card">
+        <div class="tree-chain-title">트리 1 · ${scene.tree1.name}</div>
+        <div class="tree-chain-steps">${scene.tree1.items.join(' → ')}</div>
+      </div>
+      <div class="tree-chain-card">
+        <div class="tree-chain-title">트리 2 · ${scene.tree2.name}</div>
+        <div class="tree-chain-steps">${scene.tree2.items.join(' → ')}</div>
+      </div>
+    </div>
+  `;
+
+  // 무한 야사 모드 전환기 표시
+  if (state.freePlayMode) {
+    dom.freePlayBar.classList.remove('hidden');
+    if (dom.freePlaySelect.options.length === 0) {
+      STORY_SCENES.forEach((sc) => {
+        const opt = document.createElement('option');
+        opt.value = sc.id;
+        opt.textContent = `${sc.code} ${sc.title}`;
+        dom.freePlaySelect.appendChild(opt);
+      });
+    }
+    dom.freePlaySelect.value = state.freePlaySceneId || '1_1';
+  } else {
+    dom.freePlayBar.classList.add('hidden');
+  }
+}
+
+function renderOrders() {
+  const cells = state.board.cells;
+  const html = state.orders
+    .map((order) => {
+      const matchedCells = findMatchingBoardCells(cells, order.requires);
+      const isReady = Boolean(matchedCells);
+
+      // 개별 요구 아이콘 매칭 상태 (used Set 동일 적용)
+      const used = new Set();
+      const reqHtml = order.requires
+        .map((reqId) => {
+          const meta = getItemMeta(reqId);
+          const found = Object.keys(cells).find(
+            (k) => !used.has(k) && cells[k] && cells[k].id === reqId
+          );
+          if (found) used.add(found);
+          return `
+            <div class="req-chip ${found ? 'matched' : ''}" title="${meta?.name || reqId}">
+              ${renderItemIconSvg(reqId, 24)}
+              <span class="req-name">${meta?.name || reqId}</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      const btnSlot = isReady
+        ? `<button class="btn-deliver ${order.isMainMission ? 'main-btn' : ''}" data-deliver-id="${order.id}" type="button">${order.isMainMission ? '★ 결실 납품' : '납품하기'}</button>`
+        : `<div class="order-pending-label">${order.isMainMission ? 'Lv.4×2 크로스 머지 필요' : '아이템 준비 중'}</div>`;
+
+      return `
+        <article class="order-card ${order.isMainMission ? 'main-mission' : ''} ${isReady ? 'ready' : ''}">
+          <div class="order-top">
+            <span class="order-title">${order.isMainMission ? '★ ' : ''}${order.title}</span>
+            <span class="order-rewards">+${order.rewards.coins}🪙 +${resEnergyLabel(order.rewards.energy)}</span>
+          </div>
+          <div class="order-reqs">${reqHtml}</div>
+          <div class="order-footer-slot">${btnSlot}</div>
+        </article>
+      `;
+    })
+    .join('');
+
+  dom.ordersList.innerHTML = html;
+}
+
+function resEnergyLabel(e) {
+  return `${e}⚡`;
+}
+
+function renderInspector() {
+  if (!selectedKey || !state.board.cells[selectedKey]) {
+    dom.inspectorIcon.innerHTML = renderItemIconSvg(getSceneCrossId(getCurrentScene().id), 32);
+    dom.inspectorName.textContent = '생성기를 탭하여 아이템을 소환하세요';
+    dom.inspectorDesc.textContent = '같은 그림은 100% 합쳐집니다 · Lv.4 두 종을 크로스 머지하세요';
+    dom.inspectorActions.innerHTML = '';
+    return;
+  }
+
+  const cell = state.board.cells[selectedKey];
+  const meta = getItemMeta(cell.id);
+  if (!meta) return;
+
+  dom.inspectorIcon.innerHTML = renderItemIconSvg(cell.id, 34);
+
+  if (meta.kind === 'generator') {
+    const gLv = cell.genLevel || 1;
+    const spec = GENERATOR_LEVELS[gLv];
+    dom.inspectorName.textContent = `${meta.name} (Lv.${gLv}/3)`;
+    dom.inspectorDesc.textContent = `충전 ${cell.charges ?? spec.maxCharges}/${spec.maxCharges} · 쿨타임 ${spec.cooldownMs / 1000}초`;
+    if (spec.upgradeCost) {
+      dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="upgrade-gen" type="button">강화 (${spec.upgradeCost}🪙)</button>`;
+    } else {
+      dom.inspectorActions.innerHTML = `<span class="vn-progress">MAX</span>`;
+    }
+    return;
+  }
+
+  if (meta.kind === 'energy') {
+    dom.inspectorName.textContent = `${meta.name} (Lv.${meta.lv}/3)`;
+    dom.inspectorDesc.textContent = `사용 시 에너지 +${meta.energyGain} · 같은 아이템과 합쳐 승급 가능`;
+    dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="use-energy" type="button">수령 (+${meta.energyGain}⚡)</button>`;
+    return;
+  }
+
+  if (meta.kind === 'special') {
+    dom.inspectorName.textContent = `★ ${meta.name}`;
+    dom.inspectorDesc.textContent = meta.desc || '상단 핵심 결실 의뢰에 납품하세요';
+    dom.inspectorActions.innerHTML = '';
+    return;
+  }
+
+  const sellPrice = Math.max(4, Math.floor((meta.price || 10) * 0.5));
+  dom.inspectorName.textContent = `${meta.name} (${meta.treeName} Lv.${meta.lv}/${meta.maxLevel})`;
+  dom.inspectorDesc.textContent =
+    meta.lv >= meta.maxLevel
+      ? '최고 단계! 다른 트리 Lv.4와 크로스 머지하거나 중복 정제 가능'
+      : '같은 아이템과 합쳐 다음 단계로 승급';
+  dom.inspectorActions.innerHTML = `<button class="vn-mini-btn" data-action="sell-item" type="button">판매 (+${sellPrice}🪙)</button>`;
+}
+
+function renderAll() {
+  renderHud();
+  renderStoryStage();
+  renderOrders();
+  renderInspector();
+  renderer?.syncState(state);
+}
+
+// ================== 모달: 황실 서고 아카이브 · 대사 로그 · 설정 ==================
+
+function openArchiveModal() {
+  dom.archiveReader.classList.add('hidden');
+  dom.archiveGrid.classList.remove('hidden');
+  dom.archiveSubtitle.textContent = `해금된 원작 장면: ${state.unlockedScenes.length} / ${STORY_SCENES.length} (클리어 시 영구 소장)`;
+
+  dom.archiveGrid.innerHTML = STORY_SCENES.map((sc) => {
+    const unlocked = state.unlockedScenes.includes(sc.id) || state.freePlayMode;
+    const thumb = probedDomImages.get(sc.image) === true ? sc.image : getFallbackSceneDataUrl(sc);
+    return `
+      <div class="archive-card ${unlocked ? '' : 'locked'}" data-archive-scene="${sc.id}">
+        <img class="archive-thumb" src="${thumb}" data-real-src="${sc.image}" alt="${sc.title}" />
+        <div class="archive-meta">
+          <div class="archive-code">Ch.${sc.chapter} · ${sc.code} ${unlocked ? '✓ 해금' : '🔒 미해금'}</div>
+          <div class="archive-title">${sc.title}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // 아카이브 썸네일에도 2단계 실사 자동 교체 적용
+  dom.archiveGrid.querySelectorAll('img[data-real-src]').forEach((img) => {
+    const real = img.getAttribute('data-real-src');
+    const scId = img.closest('[data-archive-scene]')?.getAttribute('data-archive-scene');
+    const sc = STORY_SCENES.find((s) => s.id === scId);
+    if (sc) applyFlickerFreeImage(img, real, getFallbackSceneDataUrl(sc));
+  });
+
+  dom.archiveModal.classList.remove('hidden');
+}
+
+function openArchiveSceneReader(sceneId) {
+  const sc = STORY_SCENES.find((s) => s.id === sceneId);
+  if (!sc) return;
+  const unlocked = state.unlockedScenes.includes(sc.id) || state.freePlayMode;
+  if (!unlocked) {
+    showToast('해당 씬을 클리어하면 서고에서 열람할 수 있습니다.');
+    return;
+  }
+
+  dom.archiveGrid.classList.add('hidden');
+  dom.archiveReader.classList.remove('hidden');
+
+  const formatLines = (arr) =>
+    arr
+      .map(
+        (l) => `
+      <div class="log-entry ${l.type === 'narration' ? 'narration' : ''}">
+        <div class="log-speaker">${l.speaker}</div>
+        <div class="log-text">${l.text}</div>
+      </div>
+    `
+      )
+      .join('');
+
+  dom.archiveReader.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <button id="btnBackArchiveGrid" class="vn-mini-btn" type="button">← 목록으로</button>
+      <span style="font-size:12px;color:#f6dc8b;font-weight:700;">Ch.${sc.chapter} · ${sc.code} ${sc.title}</span>
+    </div>
+    <img id="archiveReaderImg" class="archive-reader-img" alt="${sc.title}" />
+    <div style="font-size:12px;color:#d4af37;font-weight:700;">[도입부 원문]</div>
+    ${formatLines(sc.intro)}
+    <div style="font-size:12px;color:#d4af37;font-weight:700;margin-top:6px;">[클라이맥스 원문]</div>
+    ${formatLines(sc.climax)}
+  `;
+
+  const rImg = document.getElementById('archiveReaderImg');
+  applyFlickerFreeImage(rImg, sc.image, getFallbackSceneDataUrl(sc));
+  document.getElementById('btnBackArchiveGrid')?.addEventListener('click', () => {
+    dom.archiveReader.classList.add('hidden');
+    dom.archiveGrid.classList.remove('hidden');
+  });
+}
+
+function openLogModal() {
+  const sc = getCurrentScene();
+  const lines = vn.spokenLog.length > 0 ? vn.spokenLog : sc.intro;
+  dom.dialogueLogBody.innerHTML = lines
+    .map(
+      (l) => `
+    <div class="log-entry ${l.type === 'narration' ? 'narration' : ''}">
+      <div class="log-speaker">${l.speaker}</div>
+      <div class="log-text">${l.text}</div>
+    </div>
+  `
+    )
+    .join('');
+  dom.logModal.classList.remove('hidden');
+}
+
+function openSettingsModal() {
+  dom.chkSfx.checked = state.settings.sfxEnabled !== false;
+  dom.rngVolume.value = String(state.settings.sfxVolume ?? 0.7);
+  dom.chkBgm.checked = state.settings.bgmEnabled !== false;
+  dom.rngTypeSpeed.value = String(state.settings.typewriterSpeed ?? 22);
+  dom.statsSummary.innerHTML = `
+    <span>총 머지: <b>${state.stats.totalMerges}</b>회</span>
+    <span>크로스 머지: <b>${state.stats.totalCrossMerges}</b>회</span>
+    <span>완료 의뢰: <b>${state.stats.ordersCompleted}</b>건</span>
+    <span>도감 발견: <b>${state.discovered.length}</b>종</span>
+  `;
+  dom.settingsModal.classList.remove('hidden');
+}
+
+// ================== 이벤트 바인딩 & 부팅 ==================
+
+function bindEvents() {
+  // VN 대화창 클릭 및 키보드 진행
+  dom.vnTextBox.addEventListener('click', advanceVn);
+  dom.btnVnNext.addEventListener('click', advanceVn);
+  dom.btnVnSkip.addEventListener('click', skipVnSequence);
+  dom.btnSkipToMerge.addEventListener('click', skipVnSequence);
+  dom.btnVnLog.addEventListener('click', openLogModal);
+  dom.btnOpenLogFromMerge.addEventListener('click', openLogModal);
+
+  dom.btnVnAuto.addEventListener('click', () => {
+    vn.autoPlay = !vn.autoPlay;
+    dom.btnVnAuto.classList.toggle('active', vn.autoPlay);
+    showToast(vn.autoPlay ? '대사 자동 재생 켜짐' : '대사 자동 재생 꺼짐');
+    if (vn.autoPlay && vn.shownLen >= vn.fullText.length) {
+      vn.autoTimer = setTimeout(advanceVn, 900);
+    }
+  });
+
+  dom.btnReplayIntro.addEventListener('click', () => {
+    startVnSequence(getCurrentScene().intro, { replayOnly: true });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!dom.vnPanel.classList.contains('hidden')) {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'INPUT') {
+          e.preventDefault();
+          advanceVn();
+        }
+      }
+    }
+  });
+
+  // 의뢰 납품 버튼 위임
+  dom.ordersList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-deliver-id]');
+    if (!btn) return;
+    handleOrderDeliver(btn.getAttribute('data-deliver-id'));
+  });
+
+  // 인스펙터 액션 위임 (생성기 강화 / 에너지 수령 / 판매)
+  dom.inspectorActions.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn || !selectedKey) return;
+    const act = btn.getAttribute('data-action');
+    sfx.unlock();
+
+    if (act === 'upgrade-gen') {
+      const res = upgradeGenerator(state, selectedKey);
+      if (res.ok) {
+        saveState(state);
+        sfx.playCrossMerge();
+        renderer.playMergeSparks(selectedKey, state.board.cells[selectedKey].id, true);
+        showToast(`생성기 Lv.${res.genLevel} 강화 완료! (충전량 증가 · 쿨타임 단축)`);
+        renderAll();
+      } else {
+        sfx.playError();
+        showToast(`은자가 부족합니다 (${res.cost} 은자 필요)`);
+      }
+    } else if (act === 'use-energy') {
+      const res = consumeEnergyItem(state, selectedKey);
+      if (res.ok) {
+        const prevKey = selectedKey;
+        selectedKey = null;
+        renderer.setSelectedKey(null);
+        saveState(state);
+        sfx.playOrderDeliver();
+        renderer.playRewardBezier(prevKey, 'topRight', 0xffe485);
+        showToast(`에너지 +${res.nominal} 충전 완료!`);
+        renderAll();
+      }
+    } else if (act === 'sell-item') {
+      const res = sellBoardItem(state, selectedKey);
+      if (res.ok) {
+        const prevKey = selectedKey;
+        selectedKey = null;
+        renderer.setSelectedKey(null);
+        saveState(state);
+        sfx.playTap();
+        renderer.playRewardBezier(prevKey, 'topRight', 0xf6dc8b);
+        showToast(`아이템 판매 (+${res.coins} 은자)`);
+        renderAll();
+      }
+    }
+  });
+
+  // 자동 머지 & 보관함 & 에너지 충전
+  dom.btnAutoMerge.addEventListener('click', handleAutoMerge);
+
+  dom.btnGiftQueue.addEventListener('click', () => {
+    sfx.unlock();
+    const res = claimGiftFromQueue(state);
+    if (res.ok) {
+      saveState(state);
+      sfx.playSpawn();
+      renderer.syncState(state);
+      renderer.triggerBounce(res.key, 0.25, 0.3);
+      showToast(`보관함에서 [${getItemMeta(res.item.id)?.name || '아이템'}] 배치 완료!`);
+      renderAll();
+    } else if (res.reason === 'full') {
+      sfx.playError();
+      showToast('보드에 빈 칸이 없습니다.');
+    }
+  });
+
+  dom.btnRefillEnergy.addEventListener('click', () => {
+    sfx.unlock();
+    const res = refillEnergyWithCoins(state);
+    if (res.ok) {
+      saveState(state);
+      sfx.playOrderDeliver();
+      showToast(`은자 ${res.cost} 소모 -> 에너지 +${ENERGY_CONFIG.refillAmount} 충전!`);
+      renderHud();
+    } else {
+      sfx.playError();
+      showToast(`은자가 부족합니다 (${res.cost} 은자 필요)`);
+    }
+  });
+
+  // 무한 야사 모드 씬 생성기 교체
+  dom.btnApplyFreePlayScene.addEventListener('click', () => {
+    const targetId = dom.freePlaySelect.value;
+    const sc = enterFreePlayMode(state, targetId);
+    selectedKey = null;
+    renderer.setSelectedKey(null);
+    saveState(state);
+    sfx.playSceneClear();
+    showToast(`무한 야사 테마 전환: ${sc.code} ${sc.title}`);
+    renderAll();
+  });
+
+  // 모달 열기/닫기
+  dom.btnArchive.addEventListener('click', openArchiveModal);
+  dom.btnSettings.addEventListener('click', openSettingsModal);
+
+  dom.archiveGrid.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-archive-scene]');
+    if (!card) return;
+    openArchiveSceneReader(card.getAttribute('data-archive-scene'));
+  });
+
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-close-modal');
+      document.getElementById(id)?.classList.add('hidden');
+    });
+  });
+
+  [dom.archiveModal, dom.logModal, dom.settingsModal].forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.classList.add('hidden');
+    });
+  });
+
+  // 설정 변경
+  dom.chkSfx.addEventListener('change', () => {
+    state.settings.sfxEnabled = dom.chkSfx.checked;
+    sfx.configure(state.settings);
+    saveState(state);
+  });
+  dom.rngVolume.addEventListener('input', () => {
+    state.settings.sfxVolume = Number(dom.rngVolume.value);
+    sfx.configure(state.settings);
+    saveState(state);
+  });
+  dom.chkBgm.addEventListener('change', () => {
+    state.settings.bgmEnabled = dom.chkBgm.checked;
+    sfx.configure(state.settings);
+    saveState(state);
+  });
+  dom.rngTypeSpeed.addEventListener('input', () => {
+    state.settings.typewriterSpeed = Number(dom.rngTypeSpeed.value);
+    saveState(state);
+  });
+
+  // 백업 코드 내보내기 / 복원
+  dom.btnExportBackup.addEventListener('click', async () => {
+    const code = exportBackupCode(state);
+    dom.txtBackupCode.value = code;
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('백업 코드가 생성되어 클립보드에 복사되었습니다!');
+    } catch (_) {
+      showToast('백업 코드가 생성되었습니다. 텍스트 영역에서 복사하세요.');
+    }
+  });
+
+  dom.btnImportBackup.addEventListener('click', () => {
+    try {
+      const loaded = importBackupCode(dom.txtBackupCode.value);
+      state = loaded;
+      selectedKey = null;
+      renderer.setSelectedKey(null);
+      sfx.configure(state.settings);
+      dom.settingsModal.classList.add('hidden');
+      renderAll();
+      if (state.scenePhase === 'intro') startVnSequence(getCurrentScene().intro);
+      else if (state.scenePhase === 'climax') startVnSequence(getCurrentScene().climax);
+      showToast('백업 코드로부터 세이브가 성공적으로 복원되었습니다!');
+    } catch (err) {
+      sfx.playError();
+      showToast(`복원 실패: ${err.message}`);
+    }
+  });
+
+  dom.btnResetGame.addEventListener('click', () => {
+    if (!window.confirm('정말 모든 진행 상황과 아카이브를 초기화하고 처음부터 시작할까요?')) return;
+    state = resetState();
+    selectedKey = null;
+    renderer.setSelectedKey(null);
+    dom.settingsModal.classList.add('hidden');
+    renderAll();
+    startVnSequence(getCurrentScene().intro);
+    showToast('세이브가 초기화되었습니다. Scene 1-1부터 다시 시작합니다.');
+  });
+}
+
+async function bootstrap() {
+  sfx.configure(state.settings);
+  bindEvents();
+
+  renderer = new BoardRenderer(dom.pixiMount, {
+    onTap: handleCellTap,
+    onDrop: handleCellDrop,
+  });
+
+  await renderer.init();
+  renderer.resize(state.board.cols, state.board.rows);
+
+  // ResizeObserver + 0px 흔들림 가드 연동
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      renderer?.resize(state.board.cols, state.board.rows);
+    });
+    ro.observe(dom.pixiMount);
+  }
+  window.addEventListener('resize', () => {
+    renderer?.resize(state.board.cols, state.board.rows);
+  });
+
+  renderAll();
+
+  // 저장된 페이즈에 따라 대화창 자동 복원
+  const curScene = getCurrentScene();
+  if (!state.freePlayMode && state.scenePhase === 'intro') {
+    startVnSequence(curScene.intro);
+  } else if (!state.freePlayMode && state.scenePhase === 'climax') {
+    startVnSequence(curScene.climax);
+  } else {
+    dom.vnPanel.classList.add('hidden');
+    dom.missionGuidePanel.classList.remove('hidden');
+    dom.boardLockOverlay.classList.add('hidden');
+  }
+
+  // 1초 주기 타이머: 오프라인/실시간 에너지 회복 & 생성기 쿨타임 UI 갱신
+  setInterval(() => {
+    const now = Date.now();
+    const energyGained = applyOfflineEnergyRegen(state, now);
+    const cdRefreshed = refreshGeneratorCooldowns(state, now);
+    if (energyGained > 0 || cdRefreshed) {
+      saveState(state);
+    }
+    renderHud();
+    // 쿨타임 진행 중인 생성기가 있으면 보드 초 카운트 갱신
+    const hasCd = Object.values(state.board.cells).some((c) => c.cooldownEnd && c.cooldownEnd > now);
+    if (hasCd || cdRefreshed) {
+      renderer?.syncState(state);
+      renderInspector();
+    }
+  }, 1000);
+
+  // 디버그/테스트 검증용 전역 훅 (읽기/점검 편의)
+  window.__HDY_DEBUG__ = {
+    getState: () => state,
+    getSceneCount: () => STORY_SCENES.length,
+    renderer,
+    jumpToScene: (idx) => {
+      setupSceneBoard(state, idx, { resetPhase: 'intro', preserveEnergyItems: true });
+      saveState(state);
+      renderAll();
+      startVnSequence(getCurrentScene().intro);
+    },
+  };
+}
+
+bootstrap().catch((err) => {
+  console.error('[How Dare You?!] 부팅 오류:', err);
+  showToast(`초기화 오류: ${err.message}`);
+});
