@@ -1147,29 +1147,29 @@ function openSettingsModal() {
 // ================== 이벤트 바인딩 & 부팅 ==================
 
 function bindEvents() {
-  // VN 대화창 클릭 및 키보드 진행
-  dom.vnTextBox.addEventListener('click', advanceVn);
-  dom.btnVnNext.addEventListener('click', advanceVn);
-  dom.btnVnSkip.addEventListener('click', skipVnSequence);
-  dom.btnSkipToMerge.addEventListener('click', skipVnSequence);
-  dom.btnVnLog.addEventListener('click', openLogModal);
-  dom.btnOpenLogFromMerge.addEventListener('click', openLogModal);
+  // VN 대화창 클릭 및 키보드 진행 (모든 리스너 null-safe 가드)
+  dom.vnTextBox?.addEventListener('click', advanceVn);
+  dom.btnVnNext?.addEventListener('click', advanceVn);
+  dom.btnVnSkip?.addEventListener('click', skipVnSequence);
+  dom.btnSkipToMerge?.addEventListener('click', skipVnSequence);
+  dom.btnVnLog?.addEventListener('click', openLogModal);
+  dom.btnOpenLogFromMerge?.addEventListener('click', openLogModal);
 
-  dom.btnVnAuto.addEventListener('click', () => {
+  dom.btnVnAuto?.addEventListener('click', () => {
     vn.autoPlay = !vn.autoPlay;
-    dom.btnVnAuto.classList.toggle('active', vn.autoPlay);
+    dom.btnVnAuto?.classList.toggle('active', vn.autoPlay);
     showToast(vn.autoPlay ? '대사 자동 재생 켜짐' : '대사 자동 재생 꺼짐');
     if (vn.autoPlay && vn.shownLen >= vn.fullText.length) {
       vn.autoTimer = setTimeout(advanceVn, 900);
     }
   });
 
-  dom.btnReplayIntro.addEventListener('click', () => {
+  dom.btnReplayIntro?.addEventListener('click', () => {
     startVnSequence(getCurrentScene().intro, { replayOnly: true });
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!dom.vnPanel.classList.contains('hidden')) {
+    if (dom.vnPanel && !dom.vnPanel.classList.contains('hidden')) {
       if (e.code === 'Space' || e.code === 'Enter') {
         if (document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'INPUT') {
           e.preventDefault();
@@ -1180,7 +1180,7 @@ function bindEvents() {
   });
 
   // 의뢰 납품 버튼 및 아이템 그림 제작 경로 팝오버 위임
-  dom.ordersList.addEventListener('click', (e) => {
+  dom.ordersList?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-deliver-id]');
     if (btn) {
       closeRecipePopover();
@@ -1198,7 +1198,7 @@ function bindEvents() {
   dom.pixiMount?.addEventListener('pointerdown', closeRecipePopover);
 
   // 인스펙터 액션 위임 (생성기 강화 / 에너지 수령 / 판매)
-  dom.inspectorActions.addEventListener('click', (e) => {
+  dom.inspectorActions?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn || !selectedKey) return;
     const act = btn.getAttribute('data-action');
@@ -1244,9 +1244,9 @@ function bindEvents() {
   });
 
   // 자동 머지 & 보관함 & 에너지 충전
-  dom.btnAutoMerge.addEventListener('click', handleAutoMerge);
+  dom.btnAutoMerge?.addEventListener('click', handleAutoMerge);
 
-  dom.btnGiftQueue.addEventListener('click', () => {
+  dom.btnGiftQueue?.addEventListener('click', () => {
     sfx.unlock();
     const res = claimGiftFromQueue(state);
     if (res.ok) {
@@ -1262,7 +1262,7 @@ function bindEvents() {
     }
   });
 
-  dom.btnRefillEnergy.addEventListener('click', () => {
+  dom.btnRefillEnergy?.addEventListener('click', () => {
     sfx.unlock();
     const res = refillEnergyWithCoins(state);
     if (res.ok) {
@@ -1277,8 +1277,8 @@ function bindEvents() {
   });
 
   // 무한 야사 모드 씬 생성기 교체
-  dom.btnApplyFreePlayScene.addEventListener('click', () => {
-    const targetId = dom.freePlaySelect.value;
+  dom.btnApplyFreePlayScene?.addEventListener('click', () => {
+    const targetId = dom.freePlaySelect?.value;
     const sc = enterFreePlayMode(state, targetId);
     selectedKey = null;
     renderer.setSelectedKey(null);
@@ -1290,21 +1290,21 @@ function bindEvents() {
 
   // 최하단 고정 네비게이션 탭 바 이벤트 (홈 / 스토리 / 서고 / 설정)
   dom.navButtons?.forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn?.addEventListener('click', () => {
       sfx.unlock();
       sfx.playTap();
       navigateBottomTab(btn.getAttribute('data-nav'));
     });
   });
 
-  dom.archiveGrid.addEventListener('click', (e) => {
+  dom.archiveGrid?.addEventListener('click', (e) => {
     const card = e.target.closest('[data-archive-scene]');
     if (!card) return;
     openArchiveSceneReader(card.getAttribute('data-archive-scene'));
   });
 
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn?.addEventListener('click', () => {
       const id = btn.getAttribute('data-close-modal');
       document.getElementById(id)?.classList.add('hidden');
       if (id === 'archiveModal' || id === 'settingsModal') {
@@ -1314,7 +1314,7 @@ function bindEvents() {
   });
 
   [dom.archiveModal, dom.logModal, dom.settingsModal].forEach((backdrop) => {
-    backdrop.addEventListener('click', (e) => {
+    backdrop?.addEventListener('click', (e) => {
       if (e.target === backdrop) {
         backdrop.classList.add('hidden');
         if (backdrop === dom.archiveModal || backdrop === dom.settingsModal) {
@@ -1334,36 +1334,36 @@ function bindEvents() {
     });
   });
 
-  dom.chkSfx.addEventListener('change', () => {
+  dom.chkSfx?.addEventListener('change', () => {
     state.settings.sfxEnabled = dom.chkSfx.checked;
     sfx.configure(state.settings);
     saveState(state);
   });
-  dom.chkHaptic.addEventListener('change', () => {
+  dom.chkHaptic?.addEventListener('change', () => {
     state.settings.hapticEnabled = dom.chkHaptic.checked;
     sfx.configure(state.settings);
     saveState(state);
     if (dom.chkHaptic.checked) sfx.vibrate(18);
   });
-  dom.rngVolume.addEventListener('input', () => {
+  dom.rngVolume?.addEventListener('input', () => {
     state.settings.sfxVolume = Number(dom.rngVolume.value);
     sfx.configure(state.settings);
     saveState(state);
   });
-  dom.chkBgm.addEventListener('change', () => {
+  dom.chkBgm?.addEventListener('change', () => {
     state.settings.bgmEnabled = dom.chkBgm.checked;
     sfx.configure(state.settings);
     saveState(state);
   });
-  dom.rngTypeSpeed.addEventListener('input', () => {
+  dom.rngTypeSpeed?.addEventListener('input', () => {
     state.settings.typewriterSpeed = Number(dom.rngTypeSpeed.value);
     saveState(state);
   });
 
   // 백업 코드 내보내기 / 복원
-  dom.btnExportBackup.addEventListener('click', async () => {
+  dom.btnExportBackup?.addEventListener('click', async () => {
     const code = exportBackupCode(state);
-    dom.txtBackupCode.value = code;
+    if (dom.txtBackupCode) dom.txtBackupCode.value = code;
     try {
       await navigator.clipboard.writeText(code);
       showToast('백업 코드가 생성되어 클립보드에 복사되었습니다!');
@@ -1372,15 +1372,15 @@ function bindEvents() {
     }
   });
 
-  dom.btnImportBackup.addEventListener('click', () => {
+  dom.btnImportBackup?.addEventListener('click', () => {
     try {
-      const loaded = importBackupCode(dom.txtBackupCode.value);
+      const loaded = importBackupCode(dom.txtBackupCode?.value || '');
       state = loaded;
       selectedKey = null;
       renderer.setSelectedKey(null);
       applyTheme(state.settings.theme || 'white');
       sfx.configure(state.settings);
-      dom.settingsModal.classList.add('hidden');
+      dom.settingsModal?.classList.add('hidden');
       renderAll();
       if (state.scenePhase === 'intro') startVnSequence(getCurrentScene().intro);
       else if (state.scenePhase === 'climax') startVnSequence(getCurrentScene().climax);
@@ -1391,7 +1391,7 @@ function bindEvents() {
     }
   });
 
-  dom.btnResetGame.addEventListener('click', () => {
+  dom.btnResetGame?.addEventListener('click', () => {
     if (!window.confirm('정말 모든 진행 상황과 아카이브를 초기화하고 처음부터 시작할까요?')) return;
     state = resetState();
     selectedKey = null;

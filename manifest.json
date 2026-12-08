@@ -1,0 +1,24 @@
+{
+  "name": "How Dare You?! — 성하체통",
+  "short_name": "성하체통",
+  "description": "중국 드라마 성하체통(成何体统) 하후담/장삼 시점 원작 완전판 동적 머지 스토리 게임",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf6ef",
+  "theme_color": "#a31d30",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
