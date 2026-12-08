@@ -11,8 +11,8 @@ import {
   GENERATOR_LEVELS,
   getItemMeta,
   getTreeColorHex,
-  getTreeCssColor,
 } from './config.js';
+import { getItemArtCanvas, getItemDataUrl } from './art.js';
 import { getMergeResult } from './engine.js';
 import { CHARACTERS, getChapterById } from './story.js';
 
@@ -366,42 +366,13 @@ function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
 }
 
 /**
- * DOM용 인라인 SVG 아이콘 생성기 (안티-버그 #7: 모든 그라데이션 ID 고유화)
+ * DOM용 2.5D 아이템 그림 이미지 태그 생성 (보드와 100% 동일한 개별 2.5D 그림 표시, 숫자/글씨 없음)
  */
-export function renderItemIconSvg(itemId, size = 34) {
+export function renderItemIconSvg(itemId, size = 40) {
   const meta = getItemMeta(itemId);
   if (!meta) return '';
-  const uid = `hdyg_${svgUidCounter++}`;
-  const c1 = getTreeCssColor(meta.hue, 78, 66);
-  const c2 = getTreeCssColor(meta.hue, 68, 34);
-  const isCross = meta.kind === 'special';
-  const isEnergy = meta.kind === 'energy';
-  const isGen = meta.kind === 'generator';
-
-  const label = isCross
-    ? '★'
-    : isEnergy
-      ? '⚡'
-      : isGen
-        ? '勅'
-        : ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'][Math.min(3, Math.max(0, (meta.lv || 1) - 1))];
-
-  return `
-    <svg width="${size}" height="${size}" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${uid}_bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="${isCross ? '#fff0a8' : isEnergy ? '#ffe07d' : c1}"/>
-          <stop offset="100%" stop-color="${isCross ? '#9e192d' : isEnergy ? '#b85d10' : c2}"/>
-        </linearGradient>
-      </defs>
-      ${
-        isCross
-          ? `<polygon points="24,3 30,15 44,17 34,27 36,41 24,34 12,41 14,27 4,17 18,15" fill="url(#${uid}_bg)" stroke="#ffea9f" stroke-width="2.2"/>`
-          : `<rect x="5" y="5" width="38" height="38" rx="${isGen ? 8 : 13}" fill="url(#${uid}_bg)" stroke="${meta.lv >= 3 || isGen ? '#f5d27a' : 'rgba(255,244,214,0.72)'}" stroke-width="2.2"/>`
-      }
-      <text x="24" y="29" text-anchor="middle" fill="#fff8e7" font-size="${isCross ? 16 : 15}" font-weight="700" font-family="Noto Serif KR, serif">${label}</text>
-    </svg>
-  `.trim();
+  const src = getItemDataUrl(itemId);
+  return `<img class="item-art-img" src="${src}" width="${size}" height="${size}" alt="${meta.name}" draggable="false" />`;
 }
 
 /**
@@ -534,6 +505,7 @@ export class BoardRenderer {
     this.callbacks = callbacks; // { onTap, onDrop, onSelectChange }
     this.app = null;
     this.ready = false;
+    this.theme = 'white';
 
     // 7레이어 컨테이너 (Z-Order 엄수)
     this.layers = {};
@@ -626,7 +598,7 @@ export class BoardRenderer {
 
   /**
    * 2단계 무깜빡임 텍스처 로더:
-   * 1단계: 내장 2.5D 동양 궁중 캔버스 텍스처 즉시 반환
+   * 1단계: 아이템별 고유 2.5D 일러스트 캔버스 즉시 프리로드
    * 2단계: 외부 PNG 1회 비동기 프로브 -> 200 OK 시 bounceT 유지한 채 인플레이스 교체
    */
   getTextureForItem(itemId) {
@@ -635,16 +607,7 @@ export class BoardRenderer {
     }
     const PIXI = window.PIXI;
     const meta = getItemMeta(itemId);
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d');
-
-    if (meta) {
-      drawShapePath(ctx, meta.shape, 128, meta.hue, meta.lv || 1, meta.kind === 'generator');
-    } else {
-      drawShapePath(ctx, 'jade', 128, 45, 1, false);
-    }
+    const canvas = getItemArtCanvas(itemId);
 
     const tex = PIXI.Texture.from(canvas);
     this.textures.set(itemId, tex);
@@ -655,6 +618,18 @@ export class BoardRenderer {
       this._probeExternalItemTexture(itemId, meta.assetPath);
     }
     return tex;
+  }
+
+  setTheme(theme) {
+    const next = theme === 'dark' ? 'dark' : 'white';
+    if (this.theme === next) return;
+    this.theme = next;
+    if (this.ready && this.lastCols > 0 && this.lastRows > 0) {
+      const gridW = this.lastCols * this.cellSize + (this.lastCols - 1) * this.pad;
+      const gridH = this.lastRows * this.cellSize + (this.lastRows - 1) * this.pad;
+      this._redrawStaticBoard(this.lastCols, this.lastRows, gridW, gridH);
+      this._redrawHighlights();
+    }
   }
 
   async _probeExternalItemTexture(itemId, assetPath) {
@@ -731,27 +706,33 @@ export class BoardRenderer {
     this.layers.frameLayer.removeChildren();
     this.layers.bgLayer.removeChildren();
 
-    // 레이어 1: 칠기 황금 액자 프레임
-    const frame = new PIXI.Graphics();
-    frame.roundRect(this.originX - 9, this.originY - 9, gridW + 18, gridH + 18, 14);
-    frame.fill({ color: 0x1a0e13, alpha: 0.94 });
-    frame.stroke({ color: 0xd4af37, width: 2.2, alpha: 0.8 });
+    const isDark = this.theme === 'dark';
 
-    // 내측 장식선
-    frame.roundRect(this.originX - 5, this.originY - 5, gridW + 10, gridH + 10, 10);
-    frame.stroke({ color: 0x8f1d2c, width: 1.2, alpha: 0.65 });
+    // 레이어 1: 보드 외곽 프레임 (화이트: 상아 한지 / 다크: 황궁 칠기)
+    const frame = new PIXI.Graphics();
+    frame.roundRect(this.originX - 9, this.originY - 9, gridW + 18, gridH + 18, 16);
+    frame.fill({ color: isDark ? 0x1a0e13 : 0xfcf9f3, alpha: 0.96 });
+    frame.stroke({ color: isDark ? 0xd4af37 : 0xc8a156, width: 2.2, alpha: isDark ? 0.8 : 0.9 });
+
+    frame.roundRect(this.originX - 5, this.originY - 5, gridW + 10, gridH + 10, 12);
+    frame.stroke({ color: isDark ? 0x8f1d2c : 0xe4d5bc, width: 1.2, alpha: 0.75 });
     this.layers.frameLayer.addChild(frame);
 
-    // 레이어 2: 체크무늬 궁중 옥판 격자
+    // 레이어 2: 체크무늬 보드 격자
     const bg = new PIXI.Graphics();
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = this.originX + c * (this.cellSize + this.pad);
         const y = this.originY + r * (this.cellSize + this.pad);
         const isAlt = (r + c) % 2 === 0;
-        bg.roundRect(x, y, this.cellSize, this.cellSize, 8);
-        bg.fill({ color: isAlt ? 0x26161d : 0x1e1117, alpha: 0.92 });
-        bg.stroke({ color: 0x5c3c36, width: 1, alpha: 0.45 });
+        bg.roundRect(x, y, this.cellSize, this.cellSize, 10);
+        if (isDark) {
+          bg.fill({ color: isAlt ? 0x26161d : 0x1e1117, alpha: 0.92 });
+          bg.stroke({ color: 0x5c3c36, width: 1, alpha: 0.45 });
+        } else {
+          bg.fill({ color: isAlt ? 0xf5efe5 : 0xebe2d4, alpha: 0.98 });
+          bg.stroke({ color: 0xdcccb3, width: 1, alpha: 0.85 });
+        }
       }
     }
     this.layers.bgLayer.addChild(bg);
@@ -809,7 +790,7 @@ export class BoardRenderer {
     }
 
     const now = Date.now();
-    const iconSize = Math.floor(this.cellSize * 0.82);
+    const iconSize = Math.floor(this.cellSize * 0.9);
 
     for (const [key, cell] of Object.entries(cells)) {
       const meta = getItemMeta(cell.id);
@@ -887,49 +868,22 @@ export class BoardRenderer {
       view.container.y = pos.y;
       view.container.visible = !(this.pointer.dragging && this.pointer.fromKey === key);
 
-      // 배지 갱신
-      const bx = this.cellSize * 0.31;
-      const by = this.cellSize * 0.31;
-      const br = Math.max(8, Math.floor(this.cellSize * 0.16));
+      // 머지 아이템 숫자 배지 전면 제거 (순수 2.5D 그림 중심 UI)
       view.badgeBg.clear();
-      if (meta.kind === 'generator') {
-        const gLv = cell.genLevel || 1;
-        view.badgeBg.circle(bx, by, br);
-        view.badgeBg.fill({ color: 0x8f1d2c });
-        view.badgeBg.stroke({ color: 0xf5d27a, width: 1.5 });
-        view.badgeText.text = `G${gLv}`;
-      } else if (meta.kind === 'special') {
-        view.badgeBg.circle(bx, by, br);
-        view.badgeBg.fill({ color: 0xd4af37 });
-        view.badgeBg.stroke({ color: 0xfff5cc, width: 1.5 });
-        view.badgeText.text = '★';
-      } else if (meta.kind === 'energy') {
-        view.badgeBg.circle(bx, by, br);
-        view.badgeBg.fill({ color: 0xb86614 });
-        view.badgeBg.stroke({ color: 0xffe494, width: 1.4 });
-        view.badgeText.text = `⚡${meta.lv}`;
-      } else {
-        view.badgeBg.circle(bx, by, br);
-        view.badgeBg.fill({ color: meta.lv >= 4 ? 0xb8860b : 0x2c1a22 });
-        view.badgeBg.stroke({ color: meta.lv >= 4 ? 0xfff0b3 : 0xd4af37, width: 1.3 });
-        view.badgeText.text = `${meta.lv}`;
-      }
-      view.badgeText.x = bx;
-      view.badgeText.y = by;
+      view.badgeText.text = '';
 
-      // 생성기 잔여 충전 / 쿨타임 텍스트
+      // 생성기만 쿨타임 중일 때 남은 초를 표시 (평상시에도 숫자 과밀 제거)
       if (meta.kind === 'generator') {
         const isCd = cell.cooldownEnd && cell.cooldownEnd > now;
-        view.subText.visible = true;
-        view.subText.x = 0;
-        view.subText.y = -this.cellSize * 0.34;
         if (isCd) {
           const sec = Math.max(1, Math.ceil((cell.cooldownEnd - now) / 1000));
+          view.subText.visible = true;
+          view.subText.x = 0;
+          view.subText.y = 0;
           view.subText.text = `${sec}s`;
-          view.sprite.alpha = 0.56;
+          view.sprite.alpha = 0.5;
         } else {
-          const maxC = GENERATOR_LEVELS[cell.genLevel || 1].maxCharges;
-          view.subText.text = `${cell.charges ?? maxC}/${maxC}`;
+          view.subText.visible = false;
           view.sprite.alpha = 1;
         }
       } else {

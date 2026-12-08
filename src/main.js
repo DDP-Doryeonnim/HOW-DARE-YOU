@@ -84,6 +84,10 @@ const dom = {
   energyTimer: document.getElementById('energyTimer'),
   coinValue: document.getElementById('coinValue'),
   archiveCount: document.getElementById('archiveCount'),
+  storyPane: document.getElementById('storyPane'),
+  btnMobileStory: document.getElementById('btnMobileStory'),
+  btnCloseMobileStory: document.getElementById('btnCloseMobileStory'),
+  mobileStoryBar: document.getElementById('mobileStoryBar'),
 
   sceneStillImg: document.getElementById('sceneStillImg'),
   chapterTitleOverlay: document.getElementById('chapterTitleOverlay'),
@@ -147,7 +151,10 @@ const dom = {
   dialogueLogBody: document.getElementById('dialogueLogBody'),
 
   settingsModal: document.getElementById('settingsModal'),
+  btnThemeWhite: document.getElementById('btnThemeWhite'),
+  btnThemeDark: document.getElementById('btnThemeDark'),
   chkSfx: document.getElementById('chkSfx'),
+  chkHaptic: document.getElementById('chkHaptic'),
   rngVolume: document.getElementById('rngVolume'),
   chkBgm: document.getElementById('chkBgm'),
   rngTypeSpeed: document.getElementById('rngTypeSpeed'),
@@ -245,6 +252,8 @@ function startVnSequence(lines, options = {}) {
   dom.vnPanel.classList.remove('hidden');
   dom.missionGuidePanel.classList.add('hidden');
   dom.boardLockOverlay.classList.remove('hidden');
+  dom.storyPane?.classList.add('mobile-open');
+  dom.mobileStoryBar?.classList.add('hidden');
   dom.boardLockMsg.textContent =
     state.scenePhase === 'climax'
       ? '클라이맥스 대화를 마치면 다음 원작 장면으로 진급합니다.'
@@ -358,7 +367,10 @@ function finishVnSequence() {
   dom.vnPanel.classList.add('hidden');
   dom.missionGuidePanel.classList.remove('hidden');
   dom.boardLockOverlay.classList.add('hidden');
+  dom.storyPane?.classList.remove('mobile-open');
+  dom.mobileStoryBar?.classList.remove('hidden');
   hidePortraits();
+  requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
 
   if (vn.replayOnly) {
     vn.replayOnly = false;
@@ -630,7 +642,7 @@ function handleOrderDeliver(orderId) {
   selectedKey = null;
   renderer.setSelectedKey(null);
   saveState(state);
-  sfx.playOrderDeliver();
+  sfx.playOrderDeliver(res.wasMainMission);
 
   for (const mk of res.matchedKeys) {
     renderer.playRewardBezier(mk, 'topLeft', 0xf6dc8b);
@@ -775,7 +787,7 @@ function renderOrders() {
       const matchedCells = findMatchingBoardCells(cells, order.requires);
       const isReady = Boolean(matchedCells);
 
-      // 개별 요구 아이콘 매칭 상태 (used Set 동일 적용)
+      // 개별 요구 아이템 매칭 상태 (used Set 동일 적용 · 텍스트 제거, 순수 2.5D 그림만 표시)
       const used = new Set();
       const reqHtml = order.requires
         .map((reqId) => {
@@ -785,22 +797,22 @@ function renderOrders() {
           );
           if (found) used.add(found);
           return `
-            <div class="req-chip ${found ? 'matched' : ''}" title="${meta?.name || reqId}">
-              ${renderItemIconSvg(reqId, 24)}
-              <span class="req-name">${meta?.name || reqId}</span>
+            <div class="req-icon-slot ${found ? 'matched' : ''}" title="${meta?.name || reqId}">
+              ${renderItemIconSvg(reqId, 38)}
+              ${found ? '<span class="req-check" aria-hidden="true">✓</span>' : ''}
             </div>
           `;
         })
         .join('');
 
       const btnSlot = isReady
-        ? `<button class="btn-deliver ${order.isMainMission ? 'main-btn' : ''}" data-deliver-id="${order.id}" type="button">${order.isMainMission ? '★ 결실 납품' : '납품하기'}</button>`
-        : `<div class="order-pending-label">${order.isMainMission ? 'Lv.4×2 크로스 머지 필요' : '아이템 준비 중'}</div>`;
+        ? `<button class="btn-deliver ${order.isMainMission ? 'main-btn' : ''}" data-deliver-id="${order.id}" type="button">${order.isMainMission ? '★ 결실 납품' : '배달하기'}</button>`
+        : `<div class="order-pending-label">${order.isMainMission ? '핵심 결실' : '준비 중'}</div>`;
 
       return `
         <article class="order-card ${order.isMainMission ? 'main-mission' : ''} ${isReady ? 'ready' : ''}">
           <div class="order-top">
-            <span class="order-title">${order.isMainMission ? '★ ' : ''}${order.title}</span>
+            <span class="order-tag">${order.isMainMission ? '★ 결실' : '의뢰'}</span>
             <span class="order-rewards">+${order.rewards.coins}🪙 +${resEnergyLabel(order.rewards.energy)}</span>
           </div>
           <div class="order-reqs">${reqHtml}</div>
@@ -968,8 +980,19 @@ function openLogModal() {
   dom.logModal.classList.remove('hidden');
 }
 
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'white';
+  state.settings.theme = next;
+  document.body.dataset.theme = next;
+  dom.btnThemeWhite?.classList.toggle('active', next === 'white');
+  dom.btnThemeDark?.classList.toggle('active', next === 'dark');
+  renderer?.setTheme(next);
+}
+
 function openSettingsModal() {
+  applyTheme(state.settings.theme || 'white');
   dom.chkSfx.checked = state.settings.sfxEnabled !== false;
+  dom.chkHaptic.checked = state.settings.hapticEnabled !== false;
   dom.rngVolume.value = String(state.settings.sfxVolume ?? 0.7);
   dom.chkBgm.checked = state.settings.bgmEnabled !== false;
   dom.rngTypeSpeed.value = String(state.settings.typewriterSpeed ?? 22);
@@ -1115,6 +1138,16 @@ function bindEvents() {
     renderAll();
   });
 
+  // 모바일 풀스크린 스토리/조합식 시트 열기·닫기
+  dom.btnMobileStory?.addEventListener('click', () => {
+    dom.storyPane?.classList.add('mobile-open');
+    dom.mobileStoryBar?.classList.remove('hidden');
+  });
+  dom.btnCloseMobileStory?.addEventListener('click', () => {
+    dom.storyPane?.classList.remove('mobile-open');
+    requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
+  });
+
   // 모달 열기/닫기
   dom.btnArchive.addEventListener('click', openArchiveModal);
   dom.btnSettings.addEventListener('click', openSettingsModal);
@@ -1138,11 +1171,26 @@ function bindEvents() {
     });
   });
 
-  // 설정 변경
+  // 설정 변경 (테마 화이트/다크, 효과음, 모바일 진동, 음량, BGM, 타자기 속도)
+  [dom.btnThemeWhite, dom.btnThemeDark].forEach((btn) => {
+    btn?.addEventListener('click', () => {
+      const nextTheme = btn.getAttribute('data-theme-opt') || 'white';
+      applyTheme(nextTheme);
+      saveState(state);
+      showToast(nextTheme === 'white' ? '화이트 테마로 전환되었습니다.' : '다크 테마로 전환되었습니다.');
+    });
+  });
+
   dom.chkSfx.addEventListener('change', () => {
     state.settings.sfxEnabled = dom.chkSfx.checked;
     sfx.configure(state.settings);
     saveState(state);
+  });
+  dom.chkHaptic.addEventListener('change', () => {
+    state.settings.hapticEnabled = dom.chkHaptic.checked;
+    sfx.configure(state.settings);
+    saveState(state);
+    if (dom.chkHaptic.checked) sfx.vibrate(18);
   });
   dom.rngVolume.addEventListener('input', () => {
     state.settings.sfxVolume = Number(dom.rngVolume.value);
@@ -1177,6 +1225,7 @@ function bindEvents() {
       state = loaded;
       selectedKey = null;
       renderer.setSelectedKey(null);
+      applyTheme(state.settings.theme || 'white');
       sfx.configure(state.settings);
       dom.settingsModal.classList.add('hidden');
       renderAll();
@@ -1194,6 +1243,8 @@ function bindEvents() {
     state = resetState();
     selectedKey = null;
     renderer.setSelectedKey(null);
+    applyTheme(state.settings.theme || 'white');
+    sfx.configure(state.settings);
     dom.settingsModal.classList.add('hidden');
     renderAll();
     startVnSequence(getCurrentScene().intro);
@@ -1202,6 +1253,7 @@ function bindEvents() {
 }
 
 async function bootstrap() {
+  applyTheme(state.settings.theme || 'white');
   sfx.configure(state.settings);
   bindEvents();
 
@@ -1211,6 +1263,7 @@ async function bootstrap() {
   });
 
   await renderer.init();
+  renderer.setTheme(state.settings.theme || 'white');
   renderer.resize(state.board.cols, state.board.rows);
 
   // ResizeObserver + 0px 흔들림 가드 연동
@@ -1236,6 +1289,7 @@ async function bootstrap() {
     dom.vnPanel.classList.add('hidden');
     dom.missionGuidePanel.classList.remove('hidden');
     dom.boardLockOverlay.classList.add('hidden');
+    dom.storyPane?.classList.remove('mobile-open');
   }
 
   // 1초 주기 타이머: 오프라인/실시간 에너지 회복 & 생성기 쿨타임 UI 갱신

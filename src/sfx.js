@@ -11,17 +11,33 @@ class ImperialAudioEngine {
     this.enabled = true;
     this.volume = 0.7;
     this.bgmEnabled = true;
+    this.hapticEnabled = true;
     this.bgmAudio = null;
     this.bgmAvailable = false;
     this.bgmProbed = false;
   }
 
-  configure({ sfxEnabled, sfxVolume, bgmEnabled }) {
+  configure({ sfxEnabled, sfxVolume, bgmEnabled, hapticEnabled }) {
     if (typeof sfxEnabled === 'boolean') this.enabled = sfxEnabled;
     if (typeof sfxVolume === 'number') this.volume = Math.min(1, Math.max(0, sfxVolume));
+    if (typeof hapticEnabled === 'boolean') this.hapticEnabled = hapticEnabled;
     if (typeof bgmEnabled === 'boolean') {
       this.bgmEnabled = bgmEnabled;
       this._syncBgmState();
+    }
+  }
+
+  /**
+   * 모바일 햅틱 진동 (Vibration API 지원 기기에서 안전 실행)
+   */
+  vibrate(pattern) {
+    if (!this.hapticEnabled) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch (_) {
+      // 미지원 브라우저/환경 무시
     }
   }
 
@@ -98,35 +114,40 @@ class ImperialAudioEngine {
   playSpawn() {
     this._playTone(392, 0.09, 'triangle', 0.18, 0);
     this._playTone(523.25, 0.11, 'sine', 0.15, 0.045);
+    this.vibrate(8);
   }
 
   /**
-   * 머지 레벨 L에 따른 청각적 성장감: f0(L) = 360 + 52 * L Hz
+   * 머지 레벨 L에 따른 청각적 성장감: f0(L) = 360 + 52 * L Hz + 모바일 작은 진동
    */
   playMerge(level = 2) {
     const L = Math.max(1, Math.min(10, level));
     const f0 = 360 + 52 * L;
     this._playTone(f0, 0.17, 'triangle', 0.24, 0);
     this._playTone(f0 * 1.25, 0.2, 'sine', 0.18, 0.055);
+    this.vibrate(Math.min(34, 15 + L * 4));
   }
 
   playFuse() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, idx) => this._playTone(f, 0.22, 'sine', 0.2, idx * 0.05));
+    this.vibrate([20, 28, 28]);
   }
 
   playCrossMerge() {
-    // 궁중 오음계 팡파레 (궁·상·각·치·우)
+    // 궁중 오음계 팡파레 (궁·상·각·치·우) + 축하 진동
     const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
     pentatonic.forEach((f, idx) => {
       this._playTone(f, 0.28, idx % 2 === 0 ? 'triangle' : 'sine', 0.24, idx * 0.065);
     });
+    this.vibrate([26, 36, 42, 36, 56]);
   }
 
-  playOrderDeliver() {
+  playOrderDeliver(isMainMission = false) {
     this._playTone(587.33, 0.14, 'triangle', 0.22, 0);
     this._playTone(783.99, 0.18, 'triangle', 0.22, 0.07);
     this._playTone(1174.66, 0.28, 'sine', 0.2, 0.14);
+    this.vibrate(isMainMission ? [32, 38, 48, 38, 65] : [22, 30, 38]);
   }
 
   playError() {

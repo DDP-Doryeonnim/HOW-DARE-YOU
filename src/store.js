@@ -40,10 +40,11 @@ export function createInitialState() {
     orders: [],
     discovered: ['energy_1'],
     settings: {
-      theme: 'imperial',
+      theme: 'white',
       sfxEnabled: true,
       sfxVolume: 0.7,
       bgmEnabled: true,
+      hapticEnabled: true,
       typewriterSpeed: 22,
     },
     stats: {
@@ -95,10 +96,11 @@ export function normalizeState(raw) {
       ? Array.from(new Set(raw.discovered.filter((id) => getItemMeta(id))))
       : ['energy_1'],
     settings: {
-      theme: raw.settings?.theme || 'imperial',
+      theme: raw.settings?.theme === 'dark' ? 'dark' : 'white',
       sfxEnabled: raw.settings?.sfxEnabled !== false,
       sfxVolume: Math.min(1, Math.max(0, Number(raw.settings?.sfxVolume ?? 0.7))),
       bgmEnabled: raw.settings?.bgmEnabled !== false,
+      hapticEnabled: raw.settings?.hapticEnabled !== false,
       typewriterSpeed: Math.min(60, Math.max(8, Number(raw.settings?.typewriterSpeed ?? 22))),
     },
     stats: {

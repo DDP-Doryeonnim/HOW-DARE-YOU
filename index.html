@@ -44,6 +44,10 @@
           <span id="coinValue" class="res-val">50</span>
         </div>
 
+        <button id="btnMobileStory" class="hud-icon-btn mobile-only" type="button" title="스토리 및 조합식 보기">
+          <span>스토리</span>
+        </button>
+
         <button id="btnArchive" class="hud-icon-btn" type="button" title="황실 서고 아카이브">
           <span>서고</span>
           <span id="archiveCount" class="count-chip">0/23</span>
@@ -55,8 +59,13 @@
 
     <!-- 메인 분할 워크스페이스 -->
     <main class="main-stage">
-      <!-- 좌측/상단: 16:9 씬 스틸컷 뷰어 + 다중 턴 비주얼 노벨 대화창 -->
-      <section class="story-pane" aria-label="스토리 장면 뷰어">
+      <!-- 좌측(PC) / 풀스크린 시트(모바일): 16:9 씬 스틸컷 뷰어 + 다중 턴 비주얼 노벨 대화창 -->
+      <section id="storyPane" class="story-pane" aria-label="스토리 장면 뷰어">
+        <div id="mobileStoryBar" class="mobile-story-bar mobile-only">
+          <span class="mobile-story-label">스토리 &amp; 핵심 조합식</span>
+          <button id="btnCloseMobileStory" class="vn-mini-btn accent" type="button">← 머지 보드로 돌아가기</button>
+        </div>
+
         <div class="scene-viewer-wrap">
           <div class="scene-frame-16x9">
             <img id="sceneStillImg" class="scene-still-img" alt="씬 스틸컷" />
@@ -214,8 +223,19 @@
       </div>
       <div class="settings-body">
         <div class="setting-row">
+          <label>화면 배경 테마</label>
+          <div class="theme-toggle-group" role="group" aria-label="화면 배경 테마 선택">
+            <button id="btnThemeWhite" class="theme-opt-btn active" data-theme-opt="white" type="button">화이트</button>
+            <button id="btnThemeDark" class="theme-opt-btn" data-theme-opt="dark" type="button">다크</button>
+          </div>
+        </div>
+        <div class="setting-row">
           <label for="chkSfx">효과음 (절차적 합성음)</label>
           <input id="chkSfx" type="checkbox" checked />
+        </div>
+        <div class="setting-row">
+          <label for="chkHaptic">모바일 진동 (머지·배달 햅틱)</label>
+          <input id="chkHaptic" type="checkbox" checked />
         </div>
         <div class="setting-row">
           <label for="rngVolume">효과음 음량</label>
