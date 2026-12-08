@@ -139,13 +139,15 @@ export function claimGiftFromQueue(state) {
 
 // ================== 3. 생성기 탭 스폰 & 업그레이드 ==================
 
-function rollDropItem(treeKey) {
+function rollDropItem(treeKey, genLevel = 1) {
   if (Math.random() < DROP_PROB.energyChance) {
     return 'energy_1';
   }
+  const spec = GENERATOR_LEVELS[Math.min(3, Math.max(1, genLevel || 1))];
+  const weights = spec?.tierWeights || DROP_PROB.tierWeights;
   const r = Math.random();
   let acc = 0;
-  for (const w of DROP_PROB.tierWeights) {
+  for (const w of weights) {
     acc += w.prob;
     if (r <= acc) return `${treeKey}_${w.lv}`;
   }
@@ -195,8 +197,8 @@ export function activateGenerator(state, key, now = Date.now()) {
     cell.cooldownEnd = now + spec.cooldownMs;
   }
 
-  // 5) 2단계 확률 스폰 배치
-  const spawnId = rollDropItem(meta.tree);
+  // 5) 2단계 확률 스폰 배치 (생성기 레벨별 가중치 반영)
+  const spawnId = rollDropItem(meta.tree, genLv);
   state.board.cells[targetKey] = { id: spawnId };
   markDiscovered(state, spawnId, false);
 
@@ -627,23 +629,63 @@ function getActiveSceneForOrders(state) {
 
 let orderSeq = 1;
 
-export function generateDynamicOrder(state) {
+export function generateDynamicOrder(state, existingOrders = []) {
   const sc = getActiveSceneForOrders(state);
   const activeTrees = getSceneTreeKeys(sc.id);
-  const lv = state.level || 1;
-  const count = lv <= 1 ? 1 : (Math.random() < 0.55 ? 2 : 1);
+  const lv = Math.max(1, state.level || 1);
 
-  const requires = [];
+  // 이미 보드에 떠 있는 의뢰와 중복되지 않도록 시그니처 수집
+  const existingSigs = new Set(
+    existingOrders
+      .filter((o) => o && !o.isMainMission && Array.isArray(o.requires))
+      .map((o) => o.requires.slice().sort().join('+'))
+  );
+
+  // 레벨에 비례해 의뢰 개수·요구 단계 난이도 상승 (다양한 트리·티어 조합)
+  const pickRecipe = () => {
+    let reqCount = 1;
+    let tierPool = [2];
+    if (lv === 1) {
+      reqCount = 1;
+      tierPool = [2, 2, 3];
+    } else if (lv === 2) {
+      reqCount = Math.random() < 0.5 ? 2 : 1;
+      tierPool = [2, 2, 3];
+    } else if (lv === 3) {
+      reqCount = Math.random() < 0.7 ? 2 : 1;
+      tierPool = [2, 3, 3];
+    } else if (lv <= 5) {
+      reqCount = Math.random() < 0.85 ? 2 : 3;
+      tierPool = [2, 3, 3, 4];
+    } else {
+      reqCount = Math.random() < 0.55 ? 3 : 2;
+      tierPool = [3, 3, 4, 4];
+    }
+
+    const reqs = [];
+    for (let i = 0; i < reqCount; i++) {
+      // 다중 요구 시 두 트리가 골고루 섞이도록 유도
+      const treeKey =
+        reqCount >= 2 && i === 1 && Math.random() < 0.65
+          ? activeTrees.find((t) => !reqs[0]?.startsWith(t)) || activeTrees[1]
+          : activeTrees[Math.floor(Math.random() * activeTrees.length)];
+      const reqLv = tierPool[Math.floor(Math.random() * tierPool.length)];
+      reqs.push(`${treeKey}_${reqLv}`);
+    }
+    return reqs;
+  };
+
+  let requires = pickRecipe();
+  for (let attempt = 0; attempt < 14; attempt++) {
+    const sig = requires.slice().sort().join('+');
+    if (!existingSigs.has(sig)) break;
+    requires = pickRecipe();
+  }
+
   let sumReq = 0;
-
-  for (let i = 0; i < count; i++) {
-    const treeKey = activeTrees[Math.floor(Math.random() * activeTrees.length)];
-    // 4단계 씬 트리에서 일반 의뢰는 Lv.2 ~ Lv.3 범위로 출제 (Lv.4는 크로스 머지 핵심 재료)
-    const maxReq = Math.min(3, Math.max(2, lv + 1));
-    const minReq = Math.min(maxReq, Math.max(2, Math.min(3, lv)));
-    const reqLv = minReq === maxReq ? minReq : (minReq + Math.floor(Math.random() * (maxReq - minReq + 1)));
-    requires.push(`${treeKey}_${reqLv}`);
-    sumReq += reqLv;
+  for (const id of requires) {
+    const m = getItemMeta(id);
+    sumReq += m?.lv || 2;
   }
 
   return {
@@ -653,9 +695,9 @@ export function generateDynamicOrder(state) {
     title: '황궁 조달 의뢰',
     requires,
     rewards: {
-      xp: 40 + 12 * sumReq,
-      coins: 25 + 14 * sumReq,
-      energy: 12 + 2 * sumReq,
+      xp: 40 + 14 * sumReq,
+      coins: 25 + 18 * sumReq,
+      energy: 12 + 3 * sumReq,
     },
   };
 }
@@ -684,7 +726,17 @@ export function ensureOrders(state) {
 
   // 스토리 모드에서는 항상 씬 메인 미션을 최상단에 고정
   let mainOrder = state.orders.find((o) => o.isMainMission && o.sceneId === sc.id);
-  const normals = state.orders.filter((o) => !o.isMainMission && o.sceneId === sc.id);
+  const rawNormals = state.orders.filter((o) => !o.isMainMission && o.sceneId === sc.id);
+
+  // BUG-02 수정: 기존 세이브에 중복 일반 의뢰가 남아 있으면 고유 의뢰만 유지하고 나머지는 재추첨
+  const seenNormalSigs = new Set();
+  const normals = [];
+  for (const ord of rawNormals) {
+    const sig = (ord.requires || []).slice().sort().join('+');
+    if (seenNormalSigs.has(sig)) continue;
+    seenNormalSigs.add(sig);
+    normals.push(ord);
+  }
 
   if (!state.freePlayMode && !mainOrder) {
     mainOrder = createMainMissionOrder(sc);
@@ -699,7 +751,7 @@ export function ensureOrders(state) {
   }
 
   while (normals.length < spec.orderSlots) {
-    normals.push(generateDynamicOrder(state));
+    normals.push(generateDynamicOrder(state, normals));
   }
   while (normals.length > spec.orderSlots) {
     normals.pop();

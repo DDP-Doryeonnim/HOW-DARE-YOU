@@ -20,11 +20,12 @@ export const ENERGY_CONFIG = {
   refillAmount: 100,
 };
 
-// 생성기 레벨 스펙 (Lv.1: 14회/12초, Lv.2: 20회/8초, Lv.3: 30회/5초)
+// 생성기 레벨 스펙: 전체 레벨 공통 최대 20회 연속 생성 / 재충전 쿨타임 10초
+// 강화 시 고단계 아이템 드롭 확률이 점진적으로 상승합니다.
 export const GENERATOR_LEVELS = {
-  1: { maxCharges: 14, cooldownMs: 12000, upgradeCost: 80 },
-  2: { maxCharges: 20, cooldownMs: 8000, upgradeCost: 180 },
-  3: { maxCharges: 30, cooldownMs: 5000, upgradeCost: null },
+  1: { maxCharges: 20, cooldownMs: 10000, upgradeCost: 80, tierWeights: [{ lv: 1, prob: 0.50 }, { lv: 2, prob: 0.30 }, { lv: 3, prob: 0.20 }] },
+  2: { maxCharges: 20, cooldownMs: 10000, upgradeCost: 180, tierWeights: [{ lv: 1, prob: 0.40 }, { lv: 2, prob: 0.35 }, { lv: 3, prob: 0.25 }] },
+  3: { maxCharges: 20, cooldownMs: 10000, upgradeCost: null, tierWeights: [{ lv: 1, prob: 0.30 }, { lv: 2, prob: 0.38 }, { lv: 3, prob: 0.32 }] },
 };
 
 // 2단계 드롭 확률 모델: 5% 에너지, 95% 트리 아이템 (Lv.1 50% / Lv.2 30% / Lv.3 20%)

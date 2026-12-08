@@ -12,6 +12,7 @@ import {
   getItemMeta,
   getSceneCrossId,
   getSceneTreeKeys,
+  getTreeCssColor,
   getXpProgress,
 } from './config.js';
 import {
@@ -85,9 +86,11 @@ const dom = {
   coinValue: document.getElementById('coinValue'),
   archiveCount: document.getElementById('archiveCount'),
   storyPane: document.getElementById('storyPane'),
-  btnMobileStory: document.getElementById('btnMobileStory'),
-  btnCloseMobileStory: document.getElementById('btnCloseMobileStory'),
-  mobileStoryBar: document.getElementById('mobileStoryBar'),
+  recipePopover: document.getElementById('recipePopover'),
+  recipePopTitle: document.getElementById('recipePopTitle'),
+  recipePopBody: document.getElementById('recipePopBody'),
+  btnCloseRecipePop: document.getElementById('btnCloseRecipePop'),
+  navButtons: Array.from(document.querySelectorAll('.nav-tab-btn')),
 
   sceneStillImg: document.getElementById('sceneStillImg'),
   chapterTitleOverlay: document.getElementById('chapterTitleOverlay'),
@@ -137,8 +140,6 @@ const dom = {
   giftCountBadge: document.getElementById('giftCountBadge'),
   btnAutoMerge: document.getElementById('btnAutoMerge'),
   btnRefillEnergy: document.getElementById('btnRefillEnergy'),
-  btnArchive: document.getElementById('btnArchive'),
-  btnSettings: document.getElementById('btnSettings'),
 
   toastBar: document.getElementById('toastBar'),
 
@@ -253,7 +254,10 @@ function startVnSequence(lines, options = {}) {
   dom.missionGuidePanel.classList.add('hidden');
   dom.boardLockOverlay.classList.remove('hidden');
   dom.storyPane?.classList.add('mobile-open');
-  dom.mobileStoryBar?.classList.add('hidden');
+  if (vn.replayOnly) {
+    dom.phaseBadge.textContent = '도입부 다시보기';
+  }
+  setActiveNavTab('story');
   dom.boardLockMsg.textContent =
     state.scenePhase === 'climax'
       ? '클라이맥스 대화를 마치면 다음 원작 장면으로 진급합니다.'
@@ -368,7 +372,7 @@ function finishVnSequence() {
   dom.missionGuidePanel.classList.remove('hidden');
   dom.boardLockOverlay.classList.add('hidden');
   dom.storyPane?.classList.remove('mobile-open');
-  dom.mobileStoryBar?.classList.remove('hidden');
+  setActiveNavTab('home');
   hidePortraits();
   requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
 
@@ -711,13 +715,15 @@ function renderStoryStage() {
 
   dom.chapterTitleOverlay.textContent = `Chapter ${chapter.id} · ${chapter.title} (${chapter.episodes})`;
   dom.sceneTitleOverlay.textContent = scene.title;
-  dom.phaseBadge.textContent = state.freePlayMode
-    ? '무한 야사'
-    : state.scenePhase === 'intro'
-      ? '도입부'
-      : state.scenePhase === 'climax'
-        ? '클라이맥스'
-        : '머지 미션';
+  dom.phaseBadge.textContent = vn.replayOnly
+    ? '도입부 다시보기'
+    : state.freePlayMode
+      ? '무한 야사'
+      : state.scenePhase === 'intro'
+        ? '도입부'
+        : state.scenePhase === 'climax'
+          ? '클라이맥스'
+          : '머지 미션';
 
   applyFlickerFreeImage(dom.sceneStillImg, scene.image, getFallbackSceneDataUrl(scene));
 
@@ -787,7 +793,7 @@ function renderOrders() {
       const matchedCells = findMatchingBoardCells(cells, order.requires);
       const isReady = Boolean(matchedCells);
 
-      // 개별 요구 아이템 매칭 상태 (used Set 동일 적용 · 텍스트 제거, 순수 2.5D 그림만 표시)
+      // 개별 요구 아이템 매칭 상태 (used Set 동일 적용 · 텍스트 제거, 2.5D 그림 + 생성기 컬러 도트 + 탭 시 제작 경로)
       const used = new Set();
       const reqHtml = order.requires
         .map((reqId) => {
@@ -796,9 +802,14 @@ function renderOrders() {
             (k) => !used.has(k) && cells[k] && cells[k].id === reqId
           );
           if (found) used.add(found);
+          const isCross = meta?.kind === 'special';
+          const dotStyle = isCross
+            ? ''
+            : `style="background:${getTreeCssColor(meta?.hue ?? 30, 78, 52)}"`;
           return `
-            <div class="req-icon-slot ${found ? 'matched' : ''}" title="${meta?.name || reqId}">
+            <div class="req-icon-slot ${found ? 'matched' : ''}" data-recipe-item="${reqId}" title="클릭하여 제작 경로 보기 (${meta?.name || reqId})">
               ${renderItemIconSvg(reqId, 38)}
+              <span class="req-tree-dot ${isCross ? 'cross-dot' : ''}" ${dotStyle} aria-hidden="true"></span>
               ${found ? '<span class="req-check" aria-hidden="true">✓</span>' : ''}
             </div>
           `;
@@ -823,6 +834,134 @@ function renderOrders() {
     .join('');
 
   dom.ordersList.innerHTML = html;
+}
+
+/**
+ * 의뢰 아이템 그림 클릭 시 어느 생성기에서 어떤 머지 단계를 거쳐 만드는지 즉시 팝오버 안내
+ */
+function openRecipePopover(itemId) {
+  const meta = getItemMeta(itemId);
+  if (!meta || !dom.recipePopover) return;
+
+  if (meta.kind === 'special') {
+    // BUG-01 & BUG-04 수정: 양쪽 생성기 1·2 모두 표기 + 핵심 결실 이름 말줄임 없이 전체 표시
+    const sc = getCurrentScene();
+    const [t1Key, t2Key] = getSceneTreeKeys(meta.sceneId || sc.id);
+    const t1Lv4 = getItemMeta(`${t1Key}_4`);
+    const t2Lv4 = getItemMeta(`${t2Key}_4`);
+    const gen1Meta = getItemMeta(`gen_${t1Key}`);
+    const gen2Meta = getItemMeta(`gen_${t2Key}`);
+    dom.recipePopTitle.textContent = `★ 핵심 결실 제작법`;
+    dom.recipePopBody.innerHTML = `
+      <div class="recipe-pop-cross-grid">
+        <div class="recipe-pop-branch">
+          <div class="recipe-pop-step">${renderItemIconSvg(gen1Meta.id, 28)}<span>${gen1Meta.name}</span></div>
+          <span class="recipe-pop-arrow">→</span>
+          <div class="recipe-pop-step">${renderItemIconSvg(t1Lv4.id, 32)}<span>${t1Lv4.name}</span></div>
+        </div>
+        <span class="recipe-pop-arrow">+</span>
+        <div class="recipe-pop-branch">
+          <div class="recipe-pop-step">${renderItemIconSvg(gen2Meta.id, 28)}<span>${gen2Meta.name}</span></div>
+          <span class="recipe-pop-arrow">→</span>
+          <div class="recipe-pop-step">${renderItemIconSvg(t2Lv4.id, 32)}<span>${t2Lv4.name}</span></div>
+        </div>
+      </div>
+      <div class="recipe-pop-result-row">
+        <span class="recipe-pop-arrow">=</span>
+        ${renderItemIconSvg(meta.id, 38)}
+        <div class="recipe-pop-result-text">
+          <span class="recipe-pop-result-name">★ ${meta.name}</span>
+          <span class="recipe-pop-result-sub">양쪽 생성기의 최고 단계(Lv.4) 두 종을 합쳐 완성</span>
+        </div>
+      </div>
+    `;
+  } else if (meta.kind === 'item') {
+    const genId = `gen_${meta.tree}`;
+    const genMeta = getItemMeta(genId);
+    const steps = [
+      `<div class="recipe-pop-step">${renderItemIconSvg(genId, 32)}<span>${genMeta?.name || '생성기'}</span></div>`,
+    ];
+    for (let lv = 1; lv <= meta.lv; lv++) {
+      const stepId = `${meta.tree}_${lv}`;
+      const stepMeta = getItemMeta(stepId);
+      steps.push(`<span class="recipe-pop-arrow">→</span>`);
+      steps.push(
+        `<div class="recipe-pop-step ${lv === meta.lv ? 'target' : ''}">${renderItemIconSvg(stepId, 34)}<span>${stepMeta?.name || ''}</span></div>`
+      );
+    }
+    dom.recipePopTitle.textContent = `${meta.name} 제작 경로 (${meta.treeName})`;
+    dom.recipePopBody.innerHTML = `
+      <div class="recipe-pop-chain">${steps.join('')}</div>
+      <div class="recipe-pop-hint">[${genMeta?.name}]을 탭해 나온 같은 그림끼리 합쳐 만드세요.</div>
+    `;
+  } else {
+    return;
+  }
+
+  dom.recipePopover.classList.remove('hidden');
+}
+
+function closeRecipePopover() {
+  dom.recipePopover?.classList.add('hidden');
+}
+
+function setActiveNavTab(tabName) {
+  dom.navButtons?.forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-nav') === tabName);
+  });
+}
+
+function navigateBottomTab(tabName) {
+  closeRecipePopover();
+  const isDesktop = window.innerWidth >= 960;
+
+  // BUG-08 수정: 모바일 도입부/클라이맥스 대화 중 홈 탭 클릭 시 안내 토스트 표시
+  if (tabName === 'home' && !isDesktop && !dom.vnPanel.classList.contains('hidden')) {
+    showToast('대화를 마치거나 [건너뛰기]를 눌러 머지를 시작하세요.');
+    setActiveNavTab('story');
+    return;
+  }
+
+  // 열려 있는 모달 정리
+  dom.archiveModal.classList.add('hidden');
+  dom.settingsModal.classList.add('hidden');
+  dom.logModal.classList.add('hidden');
+
+  if (tabName === 'home') {
+    dom.storyPane?.classList.remove('mobile-open');
+    setActiveNavTab('home');
+    requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
+    return;
+  }
+
+  if (tabName === 'story') {
+    // BUG-05 수정: 데스크톱(2단 화면)에서는 좌측 스토리 패널 포커스 펄스 + 홈 활성 일관 유지
+    if (isDesktop) {
+      dom.storyPane?.scrollTo({ top: 0, behavior: 'smooth' });
+      dom.storyPane?.classList.remove('focus-pulse');
+      void dom.storyPane?.offsetWidth;
+      dom.storyPane?.classList.add('focus-pulse');
+      setActiveNavTab('home');
+      showToast('좌측 스토리·조합식 패널에서 씬과 조합법을 확인하세요.');
+      return;
+    }
+    dom.storyPane?.classList.add('mobile-open');
+    setActiveNavTab('story');
+    return;
+  }
+
+  if (tabName === 'archive') {
+    dom.storyPane?.classList.remove('mobile-open');
+    setActiveNavTab('archive');
+    openArchiveModal();
+    return;
+  }
+
+  if (tabName === 'settings') {
+    dom.storyPane?.classList.remove('mobile-open');
+    setActiveNavTab('settings');
+    openSettingsModal();
+  }
 }
 
 function resEnergyLabel(e) {
@@ -850,7 +989,7 @@ function renderInspector() {
     dom.inspectorName.textContent = `${meta.name} (Lv.${gLv}/3)`;
     dom.inspectorDesc.textContent = `충전 ${cell.charges ?? spec.maxCharges}/${spec.maxCharges} · 쿨타임 ${spec.cooldownMs / 1000}초`;
     if (spec.upgradeCost) {
-      dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="upgrade-gen" type="button">강화 (${spec.upgradeCost}🪙)</button>`;
+      dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="upgrade-gen" type="button">강화 ${spec.upgradeCost}🪙</button>`;
     } else {
       dom.inspectorActions.innerHTML = `<span class="vn-progress">MAX</span>`;
     }
@@ -860,7 +999,7 @@ function renderInspector() {
   if (meta.kind === 'energy') {
     dom.inspectorName.textContent = `${meta.name} (Lv.${meta.lv}/3)`;
     dom.inspectorDesc.textContent = `사용 시 에너지 +${meta.energyGain} · 같은 아이템과 합쳐 승급 가능`;
-    dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="use-energy" type="button">수령 (+${meta.energyGain}⚡)</button>`;
+    dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="use-energy" type="button">수령 +${meta.energyGain}⚡</button>`;
     return;
   }
 
@@ -877,7 +1016,7 @@ function renderInspector() {
     meta.lv >= meta.maxLevel
       ? '최고 단계! 다른 트리 Lv.4와 크로스 머지하거나 중복 정제 가능'
       : '같은 아이템과 합쳐 다음 단계로 승급';
-  dom.inspectorActions.innerHTML = `<button class="vn-mini-btn" data-action="sell-item" type="button">판매 (+${sellPrice}🪙)</button>`;
+  dom.inspectorActions.innerHTML = `<button class="vn-mini-btn" data-action="sell-item" type="button">판매 +${sellPrice}🪙</button>`;
 }
 
 function renderAll() {
@@ -1040,12 +1179,23 @@ function bindEvents() {
     }
   });
 
-  // 의뢰 납품 버튼 위임
+  // 의뢰 납품 버튼 및 아이템 그림 제작 경로 팝오버 위임
   dom.ordersList.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-deliver-id]');
-    if (!btn) return;
-    handleOrderDeliver(btn.getAttribute('data-deliver-id'));
+    if (btn) {
+      closeRecipePopover();
+      handleOrderDeliver(btn.getAttribute('data-deliver-id'));
+      return;
+    }
+    const slot = e.target.closest('[data-recipe-item]');
+    if (slot) {
+      sfx.playTap();
+      openRecipePopover(slot.getAttribute('data-recipe-item'));
+    }
   });
+
+  dom.btnCloseRecipePop?.addEventListener('click', closeRecipePopover);
+  dom.pixiMount?.addEventListener('pointerdown', closeRecipePopover);
 
   // 인스펙터 액션 위임 (생성기 강화 / 에너지 수령 / 판매)
   dom.inspectorActions.addEventListener('click', (e) => {
@@ -1060,7 +1210,7 @@ function bindEvents() {
         saveState(state);
         sfx.playCrossMerge();
         renderer.playMergeSparks(selectedKey, state.board.cells[selectedKey].id, true);
-        showToast(`생성기 Lv.${res.genLevel} 강화 완료! (충전량 증가 · 쿨타임 단축)`);
+        showToast(`생성기 Lv.${res.genLevel} 강화 완료! (고단계 드롭 확률 상승 · 20회/10초)`);
         renderAll();
       } else {
         sfx.playError();
@@ -1138,19 +1288,14 @@ function bindEvents() {
     renderAll();
   });
 
-  // 모바일 풀스크린 스토리/조합식 시트 열기·닫기
-  dom.btnMobileStory?.addEventListener('click', () => {
-    dom.storyPane?.classList.add('mobile-open');
-    dom.mobileStoryBar?.classList.remove('hidden');
+  // 최하단 고정 네비게이션 탭 바 이벤트 (홈 / 스토리 / 서고 / 설정)
+  dom.navButtons?.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.unlock();
+      sfx.playTap();
+      navigateBottomTab(btn.getAttribute('data-nav'));
+    });
   });
-  dom.btnCloseMobileStory?.addEventListener('click', () => {
-    dom.storyPane?.classList.remove('mobile-open');
-    requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
-  });
-
-  // 모달 열기/닫기
-  dom.btnArchive.addEventListener('click', openArchiveModal);
-  dom.btnSettings.addEventListener('click', openSettingsModal);
 
   dom.archiveGrid.addEventListener('click', (e) => {
     const card = e.target.closest('[data-archive-scene]');
@@ -1162,12 +1307,20 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-close-modal');
       document.getElementById(id)?.classList.add('hidden');
+      if (id === 'archiveModal' || id === 'settingsModal') {
+        setActiveNavTab('home');
+      }
     });
   });
 
   [dom.archiveModal, dom.logModal, dom.settingsModal].forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.classList.add('hidden');
+      if (e.target === backdrop) {
+        backdrop.classList.add('hidden');
+        if (backdrop === dom.archiveModal || backdrop === dom.settingsModal) {
+          setActiveNavTab('home');
+        }
+      }
     });
   });
 

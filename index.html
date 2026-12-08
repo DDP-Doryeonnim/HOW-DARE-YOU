@@ -10,9 +10,9 @@
   <link rel="stylesheet" href="./css/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
 </head>
-<body>
+<body data-theme="white">
   <div id="app" class="app-shell">
-    <!-- 상단 고정 HUD 헤더 (height 고정, 0px 흔들림) -->
+    <!-- 최상단 슬림 HUD 헤더 (버튼 제거 -> 씬·레벨·에너지·은자 자원 전용, 0px 흔들림) -->
     <header class="hud-header">
       <div class="hud-left">
         <div class="brand-crest" title="성하체통 — How Dare You?!">勅</div>
@@ -43,41 +43,23 @@
           <span class="res-icon">🪙</span>
           <span id="coinValue" class="res-val">50</span>
         </div>
-
-        <button id="btnMobileStory" class="hud-icon-btn mobile-only" type="button" title="스토리 및 조합식 보기">
-          <span>스토리</span>
-        </button>
-
-        <button id="btnArchive" class="hud-icon-btn" type="button" title="황실 서고 아카이브">
-          <span>서고</span>
-          <span id="archiveCount" class="count-chip">0/23</span>
-        </button>
-
-        <button id="btnSettings" class="hud-icon-btn" type="button" title="설정 및 백업">설정</button>
       </div>
     </header>
 
-    <!-- 메인 분할 워크스페이스 -->
+    <!-- 메인 워크스페이스 (PC 2단 / 모바일 풀스크린 탭 전환) -->
     <main class="main-stage">
-      <!-- 좌측(PC) / 풀스크린 시트(모바일): 16:9 씬 스틸컷 뷰어 + 다중 턴 비주얼 노벨 대화창 -->
+      <!-- 스토리 뷰어 영역 (PC 좌측 상시 / 모바일 [스토리] 탭 및 대화 페이즈 시 풀스크린) -->
       <section id="storyPane" class="story-pane" aria-label="스토리 장면 뷰어">
-        <div id="mobileStoryBar" class="mobile-story-bar mobile-only">
-          <span class="mobile-story-label">스토리 &amp; 핵심 조합식</span>
-          <button id="btnCloseMobileStory" class="vn-mini-btn accent" type="button">← 머지 보드로 돌아가기</button>
-        </div>
-
         <div class="scene-viewer-wrap">
           <div class="scene-frame-16x9">
             <img id="sceneStillImg" class="scene-still-img" alt="씬 스틸컷" />
             <div class="scene-vignette"></div>
 
-            <!-- 씬 제목 오버레이 -->
             <div class="scene-header-overlay">
               <span id="chapterTitleOverlay" class="chapter-chip">Chapter 1 · 폭군의 침전과 암호 접선</span>
               <h1 id="sceneTitleOverlay" class="scene-title-text">〈폭군의 침전 — "How are you?"〉</h1>
             </div>
 
-            <!-- 발화자 초상화 레이어 (3:4) -->
             <div id="portraitStage" class="portrait-stage">
               <div id="portraitPrimaryWrap" class="portrait-card hidden">
                 <img id="portraitPrimaryImg" alt="인물 초상화" />
@@ -89,12 +71,11 @@
               </div>
             </div>
 
-            <!-- 진행 페이즈 배지 -->
             <div id="phaseBadge" class="phase-badge">도입부</div>
           </div>
         </div>
 
-        <!-- 다중 턴 비주얼 노벨 대화창 (도입부 / 클라이맥스 활성) -->
+        <!-- 다중 턴 비주얼 노벨 대화창 -->
         <div id="vnPanel" class="vn-panel">
           <div class="vn-top-row">
             <div class="vn-speaker-group">
@@ -120,7 +101,7 @@
           </div>
         </div>
 
-        <!-- 머지 미션 진행 시 표시되는 씬 조합 가이드 & 무한 야사 모드 전환기 -->
+        <!-- 머지 미션 조합식 가이드 & 무한 야사 모드 전환기 -->
         <div id="missionGuidePanel" class="mission-guide-panel hidden">
           <div class="guide-header">
             <span id="guideTitle" class="guide-title">현재 씬 핵심 결실 조합식</span>
@@ -132,7 +113,6 @@
 
           <div id="crossRecipeBox" class="cross-recipe-box"></div>
 
-          <!-- 무한 야사 모드 전용 씬 생성기 교체 바 -->
           <div id="freePlayBar" class="freeplay-bar hidden">
             <label for="freePlaySelect" class="freeplay-label">무한 야사 테마 전환:</label>
             <select id="freePlaySelect" class="freeplay-select"></select>
@@ -141,9 +121,9 @@
         </div>
       </section>
 
-      <!-- 우측/하단: 고정 높이 의뢰 바 + PixiJS 7레이어 보드 + 고정 높이 하단 바 -->
-      <section class="board-pane" aria-label="머지 보드 영역">
-        <!-- 의뢰 바 (납품 버튼 높이 사전 고정 -> 0px 흔들림) -->
+      <!-- 머지 보드 영역 (PC 우측 / 모바일 [홈] 탭 전체 화면) -->
+      <section id="boardPane" class="board-pane" aria-label="머지 보드 영역">
+        <!-- 의뢰 바 (그림 전용 + 생성기 색상 표시 + 탭 시 즉시 제작 경로 팝오버) -->
         <div class="orders-bar-wrap">
           <div id="ordersList" class="orders-list"></div>
         </div>
@@ -151,7 +131,17 @@
         <!-- PixiJS v8 WebGL 보드 캔버스 마운트 -->
         <div id="boardWrap" class="board-wrap">
           <div id="pixiMount" class="pixi-mount"></div>
-          <!-- 대화 진행 중 보드 클릭 방지 오버레이 (선택적 집중 유도) -->
+
+          <!-- 의뢰 아이템 제작 경로 팝오버 (그림 탭 시 즉시 어느 생성기·어떤 순서로 만드는지 안내) -->
+          <div id="recipePopover" class="recipe-popover hidden" role="dialog" aria-label="아이템 제작 경로">
+            <div class="recipe-pop-header">
+              <span id="recipePopTitle" class="recipe-pop-title">제작 경로</span>
+              <button id="btnCloseRecipePop" class="recipe-pop-close" type="button" aria-label="닫기">✕</button>
+            </div>
+            <div id="recipePopBody" class="recipe-pop-body"></div>
+          </div>
+
+          <!-- 대화 진행 중 보드 잠금 오버레이 -->
           <div id="boardLockOverlay" class="board-lock-overlay hidden">
             <div class="lock-card">
               <p id="boardLockMsg">스토리 대화를 완료하면 현재 씬의 머지 미션이 시작됩니다.</p>
@@ -160,13 +150,13 @@
           </div>
         </div>
 
-        <!-- 하단 고정 액션/선택 정보 바 (height 고정, 0px 흔들림) -->
-        <footer class="bottom-bar">
+        <!-- 기존 하단 영역 -> 한 계단 위로 이동 (보드 바로 아래 머지 액션 바, 0px 흔들림) -->
+        <div class="merge-action-bar">
           <div id="inspectorBox" class="inspector-box">
             <div id="inspectorIcon" class="inspector-icon"></div>
             <div class="inspector-meta">
-              <div id="inspectorName" class="inspector-name">생성기를 탭하여 아이템을 소환하세요</div>
-              <div id="inspectorDesc" class="inspector-desc">같은 아이템을 드래그해 합치고 Lv.4 두 종을 크로스 머지하세요</div>
+              <div id="inspectorName" class="inspector-name">생성기를 탭해 아이템을 소환하세요</div>
+              <div id="inspectorDesc" class="inspector-desc">의뢰 그림을 탭하면 제작 경로를 바로 볼 수 있습니다</div>
             </div>
             <div id="inspectorActions" class="inspector-actions"></div>
           </div>
@@ -180,11 +170,31 @@
               <span>✦ 자동 머지</span>
             </button>
           </div>
-        </footer>
+        </div>
       </section>
     </main>
 
-    <!-- 보드 외곽 비누적 단일 토스트 (Non-Stacking) -->
+    <!-- 최하단 고정 아이콘 네비게이션 바 (홈 / 스토리 / 서고 / 설정, 0px 흔들림) -->
+    <nav class="bottom-nav-bar" aria-label="하단 메인 메뉴">
+      <button class="nav-tab-btn active" data-nav="home" type="button">
+        <span class="nav-icon" aria-hidden="true">🏠</span>
+        <span class="nav-label">홈</span>
+      </button>
+      <button class="nav-tab-btn" data-nav="story" type="button">
+        <span class="nav-icon" aria-hidden="true">📖</span>
+        <span class="nav-label">스토리</span>
+      </button>
+      <button class="nav-tab-btn" data-nav="archive" type="button">
+        <span class="nav-icon" aria-hidden="true">🏛️</span>
+        <span class="nav-label">서고 <em id="archiveCount" class="nav-badge">0/23</em></span>
+      </button>
+      <button class="nav-tab-btn" data-nav="settings" type="button">
+        <span class="nav-icon" aria-hidden="true">⚙️</span>
+        <span class="nav-label">설정</span>
+      </button>
+    </nav>
+
+    <!-- 보드 외곽 비누적 단일 토스트 -->
     <div id="toastBar" class="toast-bar" aria-live="polite"></div>
   </div>
 

@@ -5,10 +5,12 @@
  * - 보드(PixiJS 캔버스)와 의뢰 바/인스펙터(DOM <img>)가 100% 동일한 2.5D 이미지를 공유합니다.
  */
 
-import { getItemMeta, getTreeCssColor } from './config.js';
+import { getItemMeta, getSceneTreeKeys, getTreeCssColor } from './config.js';
+import { STORY_SCENES } from './story.js';
 
 const canvasCache = new Map();
 const dataUrlCache = new Map();
+const resolvedScenePropMap = new Map(); // itemId -> unique propKind within its scene
 
 // ================== 2.5D 기본 도형 & 음영 헬퍼 ==================
 
@@ -126,7 +128,8 @@ function resolvePropKind(meta) {
   // 3) 인장·옥패·패·열쇠·거울·시계·등불
   if (n.includes('촛농') || n.includes('인주')) return 'red_wax';
   if (n.includes('인장') || n.includes('옥새') || n.includes('금보') || n.includes('어보')) return 'imperial_seal';
-  if (n.includes('옥패') || n.includes('통행패') || n.includes('영패') || n.includes('지휘패') || n.includes('맹세패') || n.includes('약속패') || n.includes('증표') || n.includes('부적')) return 'jade_pendant';
+  if (n.includes('영패') || n.includes('지휘패') || n.includes('맹세패') || n.includes('약속패')) return 'command_plaque';
+  if (n.includes('옥패') || n.includes('통행패') || n.includes('증표') || n.includes('부적')) return 'jade_pendant';
   if (n.includes('병부')) return 'tiger_tally';
   if (n.includes('부채') || n.includes('병풍')) return 'folding_fan';
   if (n.includes('비녀') || n.includes('노리개')) return 'phoenix_hairpin';
@@ -150,9 +153,58 @@ function resolvePropKind(meta) {
   if (n.includes('인두')) return 'iron_brand';
   if (n.includes('깃발') || n.includes('진법') || n.includes('지휘부') || n.includes('암호표') || n.includes('탁본') || n.includes('물증') || n.includes('증거') || n.includes('계책') || n.includes('작전령') || n.includes('매복령') || n.includes('연회보') || n.includes('밀지') || n.includes('명단')) return 'war_banner';
 
-  // 단계별 다중 폴백
   const byLv = ['silk_pouch', 'scroll_roll', 'jade_pendant', 'imperial_seal'];
   return byLv[Math.min(3, Math.max(0, (meta.lv || 1) - 1))];
+}
+
+// 씬 내 중복 방지용 예비 고유 소품 풀 (모든 아이템이 같은 씬 안에서 100% 다른 그림을 갖도록 보장)
+const UNIQUE_BACKUP_PROPS = [
+  'silk_pouch', 'red_wax', 'ink_bottle', 'tea_leaves', 'golden_seeds', 'herb_root', 'bookmark',
+  'scroll_roll', 'wax_letter', 'folding_fan', 'phoenix_hairpin', 'porcelain_pot', 'gold_goblet', 'jade_sprout', 'silver_needles', 'bronze_mirror', 'gold_key', 'fountain_pen',
+  'steaming_tea', 'wine_flask', 'elixir_bottle', 'bronze_censer', 'hourglass_prop', 'crimson_knot', 'twin_rings', 'crossbow_arrow', 'war_banner', 'command_baton', 'silk_cloth',
+  'imperial_decree', 'imperial_seal', 'jade_pendant', 'command_plaque', 'tiger_tally', 'imperial_sword', 'war_shield', 'palace_lantern', 'imperial_crown', 'pocket_compass', 'wheat_sheaf', 'bound_book', 'lacquer_chest', 'laptop_pair',
+];
+
+function getUniquePropKind(meta) {
+  if (!meta) return 'jade_pendant';
+  if (meta.kind !== 'item' || !meta.sceneId) return resolvePropKind(meta);
+  if (resolvedScenePropMap.has(meta.id)) return resolvedScenePropMap.get(meta.id);
+
+  // 해당 씬의 8개 아이템(t1_1~4, t2_1~4)을 일괄 배정하여 100% 중복 차단
+  const scene = STORY_SCENES.find((s) => s.id === meta.sceneId);
+  if (!scene) return resolvePropKind(meta);
+
+  const [t1Key, t2Key] = getSceneTreeKeys(scene.id);
+  const sceneItemIds = [
+    `${t1Key}_1`, `${t1Key}_2`, `${t1Key}_3`, `${t1Key}_4`,
+    `${t2Key}_1`, `${t2Key}_2`, `${t2Key}_3`, `${t2Key}_4`,
+  ];
+  const used = new Set();
+
+  for (const id of sceneItemIds) {
+    const m = getItemMeta(id);
+    let kind = resolvePropKind(m);
+    if (used.has(kind)) {
+      // 동일 씬 내 중복 발생 시 같은 티어 분위기의 미사용 고유 소품으로 대체
+      const fallbackOrder = [
+        ...(m.lv === 4 ? ['command_plaque', 'imperial_seal', 'imperial_decree', 'imperial_crown', 'tiger_tally', 'imperial_sword', 'pocket_compass', 'palace_lantern'] : []),
+        ...(m.lv === 3 ? ['jade_pendant', 'wax_letter', 'steaming_tea', 'elixir_bottle', 'bronze_censer', 'war_banner', 'crimson_knot', 'hourglass_prop'] : []),
+        ...(m.lv === 2 ? ['scroll_roll', 'bound_book', 'folding_fan', 'phoenix_hairpin', 'porcelain_pot', 'gold_goblet', 'bronze_mirror', 'gold_key'] : []),
+        ...UNIQUE_BACKUP_PROPS,
+      ];
+      kind = fallbackOrder.find((k) => !used.has(k)) || kind;
+    }
+    used.add(kind);
+    resolvedScenePropMap.set(id, kind);
+  }
+  return resolvedScenePropMap.get(meta.id);
+}
+
+/**
+ * 테스트·검증용: 특정 아이템의 최종 배정 2.5D 소품 타입을 반환합니다.
+ */
+export function getResolvedPropKind(itemId) {
+  return getUniquePropKind(getItemMeta(itemId));
 }
 
 // ================== 2.5D 개별 소품 렌더러 ==================
@@ -646,6 +698,46 @@ function drawProp(ctx, propKind, meta) {
       ctx.lineWidth = 2;
       ctx.stroke();
       drawGloss(ctx, -10, -11, 8, 4.5, -0.5, 0.55);
+      break;
+    }
+
+    // -------- 9-B. 황실 영패 / 지휘패 (세로 직사각 금장 어패) --------
+    case 'command_plaque': {
+      drawGroundShadow(ctx, 44, 30, 9);
+      // 상단 붉은 매듭 고리
+      ctx.strokeStyle = crimM;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, -37, 6, 0, Math.PI * 2);
+      ctx.stroke();
+      // 입체 뒷면 두께
+      ctx.fillStyle = goldD;
+      rRect(ctx, -22, -26, 44, 62, 9);
+      ctx.fill();
+      // 황금 테두리 패 본체
+      ctx.fillStyle = make3DGrad(ctx, -22, -30, 22, 32, cLight, cMain, cDark);
+      rRect(ctx, -22, -30, 44, 60, 9);
+      ctx.fill();
+      ctx.strokeStyle = goldL;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      // 내부 금장 테두리 & 마름모 문장
+      ctx.strokeStyle = 'rgba(255, 244, 200, 0.75)';
+      ctx.lineWidth = 1.4;
+      rRect(ctx, -16, -24, 32, 48, 6);
+      ctx.stroke();
+      ctx.fillStyle = goldL;
+      ctx.beginPath();
+      ctx.moveTo(0, -14); ctx.lineTo(10, 0); ctx.lineTo(0, 14); ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fill();
+      // 하단 술
+      ctx.strokeStyle = goldM;
+      ctx.lineWidth = 2.6;
+      [-5, 0, 5].forEach((tx) => {
+        ctx.beginPath(); ctx.moveTo(tx * 0.5, 30); ctx.lineTo(tx, 44); ctx.stroke();
+      });
+      drawGloss(ctx, -8, -16, 6, 10, -0.2, 0.4);
       break;
     }
 
@@ -1594,7 +1686,7 @@ export function getItemArtCanvas(itemId) {
 
   ctx.save();
   ctx.translate(64, 64);
-  const propKind = resolvePropKind(meta);
+  const propKind = getUniquePropKind(meta);
   drawProp(ctx, propKind, meta);
   ctx.restore();
 
