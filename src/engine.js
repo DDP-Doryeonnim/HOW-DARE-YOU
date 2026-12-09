@@ -29,6 +29,7 @@ import {
   getRequiredOrdersForScene,
   getRollingTreeWindow,
   getSceneCrossId,
+  getTargetSceneIndexForLevel,
   getXpForLevel,
 } from './config.js';
 import { STORY_SCENES } from './story.js';
@@ -885,7 +886,10 @@ export function applyRollingTreeProgression(state, options = {}) {
   });
 
   state.activeTrees = [...nextActive];
-  state.sceneMaxTier = getMaxTierForLevel(lv);
+  // 씬 진행 중 목표 단계가 갑자기 상승해 제작 중이던 결실이 깨지지 않도록 현재 씬 maxTier는 씬 전환 시 갱신
+  if (!state.sceneMaxTier) {
+    state.sceneMaxTier = getMaxTierForLevel(lv);
+  }
 
   // 4) 은퇴 트리를 요구하는 구형 의뢰 제거 후, 신규 해금 트리 우선으로 의뢰 재충원
   ensureOrders(state, { preferTrees: newlyUnlockedTrees });
@@ -898,7 +902,8 @@ export function applyRollingTreeProgression(state, options = {}) {
   };
 }
 
-export function grantXp(state, amount) {
+export function grantXp(state, amount, options = {}) {
+  const { suppressStoryTrigger = false } = options;
   const safeAmt = Math.max(0, Math.floor(amount || 0));
   if (safeAmt <= 0) return null;
 
@@ -925,6 +930,34 @@ export function grantXp(state, amount) {
   // Travel Town식 롤링 은퇴: 매 레벨업마다 신규 트리 1종 합류 & 가장 오래된 트리 자동 은퇴!
   const roll = applyRollingTreeProgression(state);
 
+  // [핵심 버그 수정] 레벨업과 스토리 진행 1:1 연동:
+  // 결실을 제작하지 않더라도 레벨이 다음 씬 해금 기준에 도달하면 자동으로 클라이맥스 -> 다음 씬 도입부 개막!
+  let storyAdvance = null;
+  if (!suppressStoryTrigger && !state.freePlayMode && state.scenePhase === 'merge') {
+    const curIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, state.currentSceneIndex || 0));
+    const targetIdx = getTargetSceneIndexForLevel(nextLevel);
+    const hitMaxEnding = nextLevel >= MAX_PLAYER_LEVEL && curIdx === STORY_SCENES.length - 1;
+
+    if (targetIdx > curIdx || hitMaxEnding) {
+      const curScene = STORY_SCENES[curIdx];
+      const nextSceneIdx = hitMaxEnding ? STORY_SCENES.length : targetIdx;
+      // 건너뛴 중간 씬이 있다면 서고 누락 방지를 위해 자동 해금 기록
+      for (let i = curIdx; i < Math.min(nextSceneIdx, STORY_SCENES.length); i++) {
+        const sid = STORY_SCENES[i].id;
+        if (!state.unlockedScenes.includes(sid)) {
+          state.unlockedScenes.push(sid);
+        }
+      }
+      state.scenePhase = 'climax';
+      state.pendingSceneIndex = nextSceneIdx;
+      storyAdvance = {
+        fromScene: curScene,
+        toScene: nextSceneIdx < STORY_SCENES.length ? STORY_SCENES[nextSceneIdx] : null,
+        isFinale: hitMaxEnding,
+      };
+    }
+  }
+
   return {
     prevLevel,
     nextLevel,
@@ -936,29 +969,32 @@ export function grantXp(state, amount) {
     newlyUnlockedTrees: roll.newlyUnlockedTrees,
     retiredTrees: roll.retiredTrees,
     refundCoins: roll.refundCoins,
+    storyAdvance,
   };
 }
 
 /**
- * 테스트용 레벨 즉시 전환 (Lv.1~100 지원: 해당 레벨에 대응하는 챕터·씬·보드 기믹·롤링 은퇴 100% 연동)
+ * 테스트용 레벨 즉시 전환 (Lv.1~100 지원: 해당 레벨에 대응하는 챕터·씬·서고·보드 기믹·롤링 은퇴 100% 연동)
  */
 export function setPlayerLevelForTest(state, targetLevel) {
   const targetLv = Math.min(MAX_PLAYER_LEVEL, Math.max(1, Math.floor(Number(targetLevel) || 1)));
   const targetXp = getXpForLevel(targetLv);
   const spec = getBoardSpecForLevel(targetLv);
-  const matchedSceneIdx = Math.min(
-    STORY_SCENES.length - 1,
-    Math.max(0, Math.floor(((targetLv - 1) * STORY_SCENES.length) / MAX_PLAYER_LEVEL))
-  );
+  const matchedSceneIdx = getTargetSceneIndexForLevel(targetLv);
 
   state.xp = targetXp;
   state.level = targetLv;
   state.board.cols = spec.cols;
   state.board.rows = spec.rows;
+  state.pendingSceneIndex = null;
+
+  // 서고 해금 상태도 현재 도달 씬 이전까지 정확히 동기화
+  state.unlockedScenes = STORY_SCENES.slice(0, matchedSceneIdx).map((s) => s.id);
 
   const res = setupSceneBoard(state, matchedSceneIdx, {
     resetPhase: 'merge',
     preserveEnergyItems: true,
+    preserveActiveItems: false,
   });
   return {
     ...res,
@@ -1195,21 +1231,26 @@ export function deliverOrder(state, orderId) {
 
   state.coins += order.rewards.coins;
   addEnergySafely(state, order.rewards.energy);
-  const levelUpInfo = grantXp(state, order.rewards.xp);
   state.stats.ordersCompleted += 1;
+
+  // 일반 의뢰 완료 시 현재 씬 필수 의뢰 카운트 먼저 증가 (레벨업 스토리 트리거와 일관성 유지)
+  if (!wasMainMission && !state.freePlayMode) {
+    state.sceneOrdersDone = (state.sceneOrdersDone || 0) + 1;
+  }
+
+  const levelUpInfo = grantXp(state, order.rewards.xp, {
+    suppressStoryTrigger: wasMainMission,
+  });
 
   if (wasMainMission && !state.freePlayMode) {
     // 스토리 메인 미션 완료 -> 클라이맥스 대사로 전환
     state.orders.splice(idx, 1);
     state.scenePhase = 'climax';
+    state.pendingSceneIndex = Math.min(STORY_SCENES.length, (state.currentSceneIndex || 0) + 1);
     if (!state.unlockedScenes.includes(order.sceneId)) {
       state.unlockedScenes.push(order.sceneId);
     }
   } else {
-    // 일반 의뢰 완료 시 현재 씬 필수 의뢰 카운트 증가
-    if (!wasMainMission && !state.freePlayMode) {
-      state.sceneOrdersDone = (state.sceneOrdersDone || 0) + 1;
-    }
     state.orders.splice(idx, 1);
     ensureOrders(state);
   }
@@ -1226,13 +1267,14 @@ export function deliverOrder(state, orderId) {
 // ================== 7. 씬 전환 & 무한 야사 모드 보드 구성 ==================
 
 export function setupSceneBoard(state, sceneIndex, options = {}) {
-  const { resetPhase = 'intro', preserveEnergyItems = true } = options;
+  const { resetPhase = 'intro', preserveEnergyItems = true, preserveActiveItems = false } = options;
   const clampedIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, sceneIndex));
   const scene = STORY_SCENES[clampedIdx];
 
   state.currentSceneIndex = clampedIdx;
   state.scenePhase = resetPhase;
   state.freePlayMode = false;
+  state.pendingSceneIndex = null;
   state.sceneMaxTier = getMaxTierForLevel(state.level || 1);
   state.sceneOrdersRequired = getRequiredOrdersForScene(scene.chapter, state.level || 1);
   state.sceneOrdersDone = 0;
@@ -1243,20 +1285,34 @@ export function setupSceneBoard(state, sceneIndex, options = {}) {
   state.board.cols = Math.min(6, Math.max(state.board.cols || spec.cols, spec.cols));
   state.board.rows = Math.min(8, Math.max(state.board.rows || spec.rows, spec.rows));
 
+  // 새 씬의 활성 트리 윈도우 선계산 (보존할 활성 아이템 판별용)
+  const win = getRollingTreeWindow(scene.id, state.level || 1);
+  const activeTrees = win.active;
+  const activeSet = new Set(activeTrees);
+  const nextCrossId = getSceneCrossId(scene.id);
+
   const newCells = {};
   let refundCoins = 0;
 
-  // 이전 씬 아이템 정리 (에너지 아이템 보존, 잔여 일반 아이템은 소량 은자 환급)
+  // 이전 씬 아이템 정리:
+  // - 에너지 아이템 보존
+  // - preserveActiveItems=true일 때는 새 씬 활성 트리 아이템 및 이미 만든 핵심 결실(새 씬 결실로 승계)도 손실 없이 보존!
+  // - 은퇴한 트리 잔여 아이템만 50% 은자로 안전 환급
   for (const [k, cell] of Object.entries(state.board.cells || {})) {
+    if (!cell) continue;
     const meta = getItemMeta(cell.id);
     if (!meta) continue;
-    if (preserveEnergyItems && meta.kind === 'energy') {
-      const [r, c] = k.split(',').map(Number);
-      if (r >= 0 && r < state.board.rows && c >= 0 && c < state.board.cols) {
-        newCells[k] = cell;
-      }
+    const [r, c] = k.split(',').map(Number);
+    const inBounds = r >= 0 && r < state.board.rows && c >= 0 && c < state.board.cols;
+
+    if (preserveEnergyItems && meta.kind === 'energy' && inBounds) {
+      newCells[k] = cell;
+    } else if (preserveActiveItems && meta.kind === 'special' && inBounds && getItemMeta(nextCrossId)) {
+      newCells[k] = { id: nextCrossId };
+    } else if (preserveActiveItems && meta.kind === 'item' && !cell.sealed && activeSet.has(meta.tree) && inBounds) {
+      newCells[k] = { id: cell.id };
     } else if (meta.kind === 'item') {
-      refundCoins += Math.max(2, Math.floor(meta.price * 0.25));
+      refundCoins += Math.max(4, Math.floor((meta.price || 10) * 0.5));
     }
   }
   if (refundCoins > 0) state.coins += refundCoins;
@@ -1264,8 +1320,6 @@ export function setupSceneBoard(state, sceneIndex, options = {}) {
   state.board.cells = newCells;
 
   // 현재 씬 & 레벨의 롤링 은퇴 윈도우에 맞는 2~6종 마스터 트리 생성기 배치
-  const win = getRollingTreeWindow(scene.id, state.level || 1);
-  const activeTrees = win.active;
   state.activeTrees = [...activeTrees];
   state.retiredTrees = [...win.retired];
   const [t1Key, t2Key] = getActiveCrossPair(activeTrees, scene.id, state.level || 1);

@@ -80,6 +80,35 @@ export function getSeasonForLevel(level) {
 }
 
 /**
+ * 60개 씬(0..59)별 해금 목표 레벨 (20챕터 × 5레벨 = Lv.1~100 완벽 1:1 매핑)
+ * - 각 챕터 3개 씬: 1번 씬(+1), 2번 씬(+2), 3번 씬(+4)
+ *   예) Ch.1: Lv.1 / Lv.2 / Lv.4 · Ch.2: Lv.6 / Lv.7 / Lv.9 · ... · Ch.20: Lv.96 / Lv.97 / Lv.99
+ */
+export function getUnlockLevelForSceneIndex(sceneIndex) {
+  const idx = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(sceneIndex || 0)));
+  const chIdx = Math.floor(idx / 3); // 0..19
+  const subIdx = idx % 3; // 0, 1, 2
+  const offsets = [1, 2, 4];
+  return Math.min(MAX_PLAYER_LEVEL, chIdx * 5 + offsets[subIdx]);
+}
+
+/**
+ * 현재 플레이어 레벨(Lv.1~100)에 대응하는 스토리 씬 인덱스(0..59) 반환
+ */
+export function getTargetSceneIndexForLevel(level) {
+  const lv = Math.min(MAX_PLAYER_LEVEL, Math.max(1, Math.floor(level || 1)));
+  let target = 0;
+  for (let i = 0; i < STORY_SCENES.length; i++) {
+    if (getUnlockLevelForSceneIndex(i) <= lv) {
+      target = i;
+    } else {
+      break;
+    }
+  }
+  return target;
+}
+
+/**
  * 레벨별 보드 동시 출현 트리(생성기) 개수 (2개 -> 최대 6개)
  * Lv.1~2: 2개 / Lv.3~5: 3개 / Lv.6~10: 4개 / Lv.11~15: 5개 / Lv.16+: 6개
  */
@@ -294,41 +323,34 @@ export function getTreeMeta(treeKey) {
 }
 
 /**
- * 씬 & 시즌(S1~S5)별 20종 마스터 트리 결정론적 순열(Permutation) 생성
- * - 시즌 1은 씬의 대표 2종(pool[0], pool[1])으로 시작하고,
- *   시즌 2~5(Lv.21~100)는 매 시즌 20종 전체를 새롭게 뒤섞어 100레벨까지 지루함 없이 순환합니다.
+ * 시즌(S1~S5)별 20종 마스터 트리 결정론적 순열(Permutation) 생성
+ * - 스토리 씬이 전환되어도 Travel Town식 FIFO 롤링 은퇴 연속성이 끊기지 않도록
+ *   시즌 단위로 일관된 20종 해금 순열을 유지합니다.
+ *   (S1: Lv.1~20 동안 t01~t20 20종 전부 중복 없이 순차 등장 / S2~S5: 매 시즌 새로운 20종 순열 셔플)
  */
 export function getTreeSequenceForScene(sceneId, season = 1) {
-  const pool = getSceneTreePool(sceneId);
-  const head1 = pool[0];
-  const head2 = pool[1];
   const allKeys = MASTER_TREES.map((t) => t.key);
-
-  let sceneHash = 0;
-  const sid = String(sceneId || '1_1');
-  for (let i = 0; i < sid.length; i++) {
-    sceneHash = (sceneHash * 31 + sid.charCodeAt(i)) % 997;
-  }
-
   const sNum = Math.min(5, Math.max(1, Math.floor(season || 1)));
-  let seed = (sceneHash * 73 + sNum * 199 + 137) >>> 0;
+
+  let seed = (sNum * 199 + 137) >>> 0;
   const nextRand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
   if (sNum === 1) {
-    const rest = allKeys.filter((k) => k !== head1 && k !== head2);
+    // 시즌 1(Lv.1~20): Ch.1 대표 t01(어필), t02(황실 다도)로 시작 -> 나머지 18종 셔플로 20/20 완주
+    const rest = allKeys.filter((k) => k !== 't01' && k !== 't02');
     for (let i = rest.length - 1; i > 0; i--) {
       const j = Math.floor(nextRand() * (i + 1));
       const tmp = rest[i];
       rest[i] = rest[j];
       rest[j] = tmp;
     }
-    return [head1, head2, ...rest];
+    return ['t01', 't02', ...rest];
   }
 
-  // S2~S5: 20종 전체 완전 셔플
+  // S2~S5: 20종 전체 완전 셔플 (매 시즌 완전히 다른 순서로 순환)
   const shuffled = [...allKeys];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(nextRand() * (i + 1));

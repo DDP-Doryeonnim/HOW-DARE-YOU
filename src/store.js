@@ -20,6 +20,7 @@ import {
   getMaxTierForLevel,
   getRequiredOrdersForScene,
   getRollingTreeWindow,
+  getTargetSceneIndexForLevel,
   getTreeMeta,
 } from './config.js';
 import {
@@ -66,6 +67,7 @@ export function createInitialState() {
     },
     // 스토리 & 아카이브 상태
     currentSceneIndex: 0,
+    pendingSceneIndex: null,
     scenePhase: 'intro', // 'intro' | 'merge' | 'climax'
     sceneMaxTier: 4,
     sceneOrdersRequired: 3,
@@ -147,6 +149,9 @@ export function normalizeState(raw) {
       ordersCompleted: Math.max(0, Math.floor(Number(raw.stats?.ordersCompleted) || 0)),
     },
     currentSceneIndex,
+    pendingSceneIndex: Number.isInteger(Number(raw.pendingSceneIndex)) && raw.pendingSceneIndex !== null
+      ? Math.min(STORY_SCENES.length, Math.max(0, Number(raw.pendingSceneIndex)))
+      : null,
     scenePhase: ['intro', 'merge', 'climax'].includes(raw.scenePhase) ? raw.scenePhase : 'merge',
     sceneMaxTier,
     sceneOrdersRequired,
@@ -204,10 +209,37 @@ export function normalizeState(raw) {
     }
   }
 
-  // 보드에 유효한 마스터 트리 생성기가 없거나 구버전(v1/v2) 세이브인 경우 현재 레벨·진행도 유지한 채 롤링 은퇴 보드로 마이그레이션
+  // [버그 복구 가드] 기존 세이브에서 레벨만 오르고 스토리가 멈춰 있었다면 현재 레벨에 맞는 씬으로 즉시 동기화
+  // (클라이맥스 감상 중 새로고침한 경우에는 클라이맥스 흐름 보존)
+  if (!state.freePlayMode && state.scenePhase !== 'climax') {
+    const expectedSceneIdx = getTargetSceneIndexForLevel(state.level);
+    if (expectedSceneIdx > state.currentSceneIndex) {
+      for (let i = 0; i < expectedSceneIdx; i++) {
+        const sid = STORY_SCENES[i].id;
+        if (!state.unlockedScenes.includes(sid)) state.unlockedScenes.push(sid);
+      }
+      setupSceneBoard(state, expectedSceneIdx, {
+        resetPhase: 'intro',
+        preserveEnergyItems: true,
+        preserveActiveItems: true,
+      });
+    } else {
+      // 현재 씬 이전까지의 서고 해금 일관성 보정
+      for (let i = 0; i < state.currentSceneIndex; i++) {
+        const sid = STORY_SCENES[i].id;
+        if (!state.unlockedScenes.includes(sid)) state.unlockedScenes.push(sid);
+      }
+    }
+  }
+
+  // 보드에 유효한 마스터 트리 생성기가 없거나 구버전 세이브인 경우 현재 레벨·진행도 유지한 채 보드 마이그레이션
   const hasMasterGen = Object.values(state.board.cells).some((c) => getItemMeta(c.id)?.kind === 'generator');
   if (!hasMasterGen || Number(raw.version || 1) < STATE_VERSION) {
-    setupSceneBoard(state, state.currentSceneIndex, { resetPhase: state.scenePhase, preserveEnergyItems: true });
+    setupSceneBoard(state, state.currentSceneIndex, {
+      resetPhase: state.scenePhase,
+      preserveEnergyItems: true,
+      preserveActiveItems: true,
+    });
   } else {
     // 현재 레벨 롤링 윈도우와 보드·생성기·의뢰 정합성 자동 보정
     applyRollingTreeProgression(state);

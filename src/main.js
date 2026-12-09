@@ -21,6 +21,7 @@ import {
   getSeasonForLevel,
   getTreeCssColor,
   getTreeMeta,
+  getUnlockLevelForSceneIndex,
   getXpProgress,
 } from './config.js';
 import {
@@ -424,15 +425,27 @@ function finishVnSequence() {
 
   if (state.scenePhase === 'climax') {
     const curScene = getCurrentScene();
+    const targetNextIdx =
+      Number.isInteger(state.pendingSceneIndex) && state.pendingSceneIndex > state.currentSceneIndex
+        ? state.pendingSceneIndex
+        : state.currentSceneIndex + 1;
+    state.pendingSceneIndex = null;
+
+    for (let i = state.currentSceneIndex; i < Math.min(targetNextIdx, STORY_SCENES.length); i++) {
+      const sid = STORY_SCENES[i].id;
+      if (!state.unlockedScenes.includes(sid)) {
+        state.unlockedScenes.push(sid);
+      }
+    }
     if (!state.unlockedScenes.includes(curScene.id)) {
       state.unlockedScenes.push(curScene.id);
     }
 
-    if (state.currentSceneIndex + 1 < STORY_SCENES.length) {
-      const nextIdx = state.currentSceneIndex + 1;
-      const { scene: nextScene, refundCoins } = setupSceneBoard(state, nextIdx, {
+    if (targetNextIdx < STORY_SCENES.length) {
+      const { scene: nextScene, refundCoins } = setupSceneBoard(state, targetNextIdx, {
         resetPhase: 'intro',
         preserveEnergyItems: true,
+        preserveActiveItems: true,
       });
       selectedKey = null;
       renderer?.setSelectedKey(null);
@@ -440,7 +453,7 @@ function finishVnSequence() {
       renderAll();
       sfx.playSceneClear();
       showToast(
-        `${nextScene.code} 진입!${refundCoins > 0 ? ` (잔여 물품 환급 +${refundCoins} 은자)` : ''}`
+        `${nextScene.code} 진입!${refundCoins > 0 ? ` (은퇴 물품 환급 +${refundCoins} 은자)` : ''}`
       );
       startVnSequence(nextScene.intro);
     } else {
@@ -644,11 +657,11 @@ function handleCellDrop(fromKey, toKey) {
       }
     }
 
+    renderAll();
+
     if (res.levelUpInfo) {
       handleLevelUpNotice(res.levelUpInfo);
     }
-
-    renderAll();
   }
 }
 
@@ -688,11 +701,11 @@ function handleAutoMerge() {
     showToast(`✦ 자동 머지 ${res.mergeCount}회 완료! (+${res.pendingXp} XP)`);
   }
 
+  renderAll();
+
   if (res.levelUpInfo) {
     handleLevelUpNotice(res.levelUpInfo);
   }
-
-  renderAll();
 }
 
 function handleOrderDeliver(orderId) {
@@ -720,17 +733,18 @@ function handleOrderDeliver(orderId) {
     renderer.playRewardBezier(mk, 'topRight', 0x6ff5bd);
   }
 
-  if (res.levelUpInfo) {
-    handleLevelUpNotice(res.levelUpInfo);
-  }
-
   renderAll();
 
   if (res.wasMainMission && !state.freePlayMode) {
     const curScene = getCurrentScene();
+    if (res.levelUpInfo) {
+      handleLevelUpNotice({ ...res.levelUpInfo, storyAdvance: null });
+    }
     showToast(`★ ${curScene.code} 핵심 결실 납품 완료! 클라이맥스 개막`);
     startVnSequence(curScene.climax);
-  } else if (!res.levelUpInfo) {
+  } else if (res.levelUpInfo) {
+    handleLevelUpNotice(res.levelUpInfo);
+  } else {
     showToast(
       `의뢰 완료! +${res.order.rewards.coins} 은자, +${res.order.rewards.energy} 에너지, +${res.order.rewards.xp} XP`
     );
@@ -749,10 +763,19 @@ function handleLevelUpNotice(info) {
   const treeMsg = newTreeNames.length > 0 ? ` · ✦ 신규 [${newTreeNames.join(', ')}] 합류` : '';
   const retireMsg = retiredNames.length > 0 ? ` · 은퇴 [${retiredNames.join(', ')}]` : '';
   const refundMsg = info.refundCoins > 0 ? ` (+${info.refundCoins}🪙 환급)` : '';
+  const storyMsg = info.storyAdvance
+    ? ` · 📖 ${info.storyAdvance.toScene ? `${info.storyAdvance.toScene.code} 스토리 개막!` : '최종 진엔딩 개막!'}`
+    : '';
   showToast(
-    `★ Lv.${info.nextLevel} 승급! (+${info.bonusCoins}🪙 +${info.bonusEnergy}⚡${expandMsg}${treeMsg}${retireMsg}${refundMsg})`
+    `★ Lv.${info.nextLevel} 승급! (+${info.bonusCoins}🪙 +${info.bonusEnergy}⚡${expandMsg}${treeMsg}${retireMsg}${refundMsg}${storyMsg})`
   );
   renderer?.resize(state.board.cols, state.board.rows);
+
+  // 레벨업으로 새 씬에 도달했다면 결실 제작 여부와 무관하게 자동으로 클라이맥스 -> 다음 씬 스토리 즉시 재생!
+  if (info.storyAdvance && !state.freePlayMode) {
+    sfx.playSceneClear();
+    startVnSequence(info.storyAdvance.fromScene.climax);
+  }
 }
 
 // ================== UI 렌더링 (HUD / 스토리 / 의뢰 / 인스펙터) ==================
@@ -1188,7 +1211,7 @@ function openArchiveModal() {
 
   let lastCh = -1;
   const parts = [];
-  for (const sc of STORY_SCENES) {
+  STORY_SCENES.forEach((sc, idx) => {
     if (sc.chapter !== lastCh) {
       lastCh = sc.chapter;
       const ch = getChapterById(sc.chapter);
@@ -1197,17 +1220,20 @@ function openArchiveModal() {
       );
     }
     const unlocked = state.unlockedScenes.includes(sc.id) || state.freePlayMode;
+    const isCurrent = !state.freePlayMode && idx === (state.currentSceneIndex || 0);
+    const unlockLv = getUnlockLevelForSceneIndex(idx);
+    const statusLabel = unlocked ? '✓ 해금' : isCurrent ? '▶ 진행 중' : `🔒 Lv.${unlockLv}`;
     const thumb = probedDomImages.get(sc.image) === true ? sc.image : getFallbackSceneDataUrl(sc);
     parts.push(`
       <div class="archive-card ${unlocked ? '' : 'locked'}" data-archive-scene="${sc.id}">
         <img class="archive-thumb" src="${thumb}" data-real-src="${sc.image}" alt="${sc.title}" />
         <div class="archive-meta">
-          <div class="archive-code">${sc.code} ${unlocked ? '✓ 해금' : '🔒 미해금'}</div>
+          <div class="archive-code">${sc.code} ${statusLabel}</div>
           <div class="archive-title">${sc.title}</div>
         </div>
       </div>
     `);
-  }
+  });
   dom.archiveGrid.innerHTML = parts.join('');
 
   // 아카이브 썸네일에도 2단계 실사 자동 교체 적용
@@ -1222,11 +1248,13 @@ function openArchiveModal() {
 }
 
 function openArchiveSceneReader(sceneId) {
-  const sc = STORY_SCENES.find((s) => s.id === sceneId);
+  const scIdx = STORY_SCENES.findIndex((s) => s.id === sceneId);
+  const sc = scIdx >= 0 ? STORY_SCENES[scIdx] : null;
   if (!sc) return;
   const unlocked = state.unlockedScenes.includes(sc.id) || state.freePlayMode;
   if (!unlocked) {
-    showToast('해당 씬을 클리어하면 서고에서 열람할 수 있습니다.');
+    const unlockLv = getUnlockLevelForSceneIndex(scIdx);
+    showToast(`Lv.${unlockLv} 달성 또는 이전 씬 결실 완료 시 서고에서 열람할 수 있습니다.`);
     return;
   }
 
