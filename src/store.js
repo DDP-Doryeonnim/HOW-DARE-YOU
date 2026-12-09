@@ -51,6 +51,7 @@ export function createInitialState() {
     discovered: ['energy_1'],
     settings: {
       theme: 'white',
+      vnFontSize: 'normal',
       sfxEnabled: true,
       sfxVolume: 0.7,
       bgmEnabled: true,
@@ -130,6 +131,9 @@ export function normalizeState(raw) {
       : ['energy_1'],
     settings: {
       theme: raw.settings?.theme === 'dark' ? 'dark' : 'white',
+      vnFontSize: ['normal', 'large', 'xlarge'].includes(raw.settings?.vnFontSize)
+        ? raw.settings.vnFontSize
+        : 'normal',
       sfxEnabled: raw.settings?.sfxEnabled !== false,
       sfxVolume: Math.min(1, Math.max(0, Number(raw.settings?.sfxVolume ?? 0.7))),
       bgmEnabled: raw.settings?.bgmEnabled !== false,

@@ -606,6 +606,35 @@ body[data-theme="dark"] .brand-title {
   word-break: keep-all;
 }
 
+/* 스토리 대사 폰트 크기 설정 (기본: 14.5px 유지 / 크게: 17.5px / 아주 크게: 20.5px) */
+body[data-vn-font="large"] .vn-text {
+  font-size: 17.5px;
+  line-height: 1.72;
+}
+
+body[data-vn-font="large"] .vn-speaker-name {
+  font-size: 15.5px;
+}
+
+body[data-vn-font="large"] .log-text {
+  font-size: 15.5px;
+  line-height: 1.62;
+}
+
+body[data-vn-font="xlarge"] .vn-text {
+  font-size: 20.5px;
+  line-height: 1.74;
+}
+
+body[data-vn-font="xlarge"] .vn-speaker-name {
+  font-size: 17px;
+}
+
+body[data-vn-font="xlarge"] .log-text {
+  font-size: 18px;
+  line-height: 1.68;
+}
+
 .vn-text.narrator-text {
   color: var(--text-sub);
   font-style: italic;

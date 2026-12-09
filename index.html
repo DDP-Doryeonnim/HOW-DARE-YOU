@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=20261209v10" />
+  <link rel="stylesheet" href="./css/style.css?v=20261209v11" />
   <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
 </head>
 <body data-theme="white">
@@ -252,6 +252,14 @@
           </div>
         </div>
         <div class="setting-row">
+          <label>스토리 대사 글자 크기</label>
+          <div class="theme-toggle-group" role="group" aria-label="스토리 대사 글자 크기 선택">
+            <button id="btnVnFontNormal" class="theme-opt-btn active" data-vn-font-opt="normal" type="button">기본</button>
+            <button id="btnVnFontLarge" class="theme-opt-btn" data-vn-font-opt="large" type="button">크게</button>
+            <button id="btnVnFontXLarge" class="theme-opt-btn" data-vn-font-opt="xlarge" type="button">아주 크게</button>
+          </div>
+        </div>
+        <div class="setting-row">
           <label for="chkSfx">효과음 (절차적 합성음)</label>
           <input id="chkSfx" type="checkbox" checked />
         </div>
@@ -333,6 +341,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=20261209v10"></script>
+  <script type="module" src="./src/main.js?v=20261209v11"></script>
 </body>
 </html>

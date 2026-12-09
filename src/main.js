@@ -170,6 +170,9 @@ const dom = {
   settingsModal: document.getElementById('settingsModal'),
   btnThemeWhite: document.getElementById('btnThemeWhite'),
   btnThemeDark: document.getElementById('btnThemeDark'),
+  btnVnFontNormal: document.getElementById('btnVnFontNormal'),
+  btnVnFontLarge: document.getElementById('btnVnFontLarge'),
+  btnVnFontXLarge: document.getElementById('btnVnFontXLarge'),
   chkSfx: document.getElementById('chkSfx'),
   chkHaptic: document.getElementById('chkHaptic'),
   chkProtectOrders: document.getElementById('chkProtectOrders'),
@@ -1287,6 +1290,15 @@ function applyTheme(theme) {
   renderer?.setTheme(next);
 }
 
+function applyVnFontSize(size) {
+  const next = ['normal', 'large', 'xlarge'].includes(size) ? size : 'normal';
+  state.settings.vnFontSize = next;
+  document.body.dataset.vnFont = next;
+  dom.btnVnFontNormal?.classList.toggle('active', next === 'normal');
+  dom.btnVnFontLarge?.classList.toggle('active', next === 'large');
+  dom.btnVnFontXLarge?.classList.toggle('active', next === 'xlarge');
+}
+
 function openInventoryModal() {
   const inv = state.inventory || [];
   const cap = state.inventoryCapacity || INVENTORY_CONFIG.initialCapacity;
@@ -1365,6 +1377,7 @@ function openInventoryModal() {
 
 function openSettingsModal() {
   applyTheme(state.settings.theme || 'white');
+  applyVnFontSize(state.settings.vnFontSize || 'normal');
   if (dom.chkSfx) dom.chkSfx.checked = state.settings.sfxEnabled !== false;
   if (dom.chkHaptic) dom.chkHaptic.checked = state.settings.hapticEnabled !== false;
   if (dom.chkProtectOrders) dom.chkProtectOrders.checked = state.settings.protectOrderItems !== false;
@@ -1687,6 +1700,16 @@ function bindEvents() {
     });
   });
 
+  [dom.btnVnFontNormal, dom.btnVnFontLarge, dom.btnVnFontXLarge].forEach((btn) => {
+    btn?.addEventListener('click', () => {
+      const nextSize = btn.getAttribute('data-vn-font-opt') || 'normal';
+      applyVnFontSize(nextSize);
+      saveState(state);
+      const label = nextSize === 'xlarge' ? '아주 크게' : nextSize === 'large' ? '크게' : '기본';
+      showToast(`스토리 대사 글자 크기: ${label}`);
+    });
+  });
+
   dom.chkSfx?.addEventListener('change', () => {
     state.settings.sfxEnabled = dom.chkSfx.checked;
     sfx.configure(state.settings);
@@ -1737,6 +1760,7 @@ function bindEvents() {
       selectedKey = null;
       renderer.setSelectedKey(null);
       applyTheme(state.settings.theme || 'white');
+      applyVnFontSize(state.settings.vnFontSize || 'normal');
       sfx.configure(state.settings);
       dom.settingsModal?.classList.add('hidden');
       renderAll();
@@ -1765,6 +1789,7 @@ function bindEvents() {
 
 async function bootstrap() {
   applyTheme(state.settings.theme || 'white');
+  applyVnFontSize(state.settings.vnFontSize || 'normal');
   sfx.configure(state.settings);
   bindEvents();
 
