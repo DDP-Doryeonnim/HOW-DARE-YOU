@@ -60,29 +60,86 @@ const CHARACTER_TARGETS = [
 ];
 
 const SCENE_TARGETS = [
-  { file: 'scene_1_1.png', queries: ['成何体统 丞磊 王楚然 剧照', 'How Dare You Cheng Lei Wang Churan still'] },
-  { file: 'scene_1_2.png', queries: ['成何体统 丞磊 王楚然 剧照 高清', '成何体统 剧照 夜晚'] },
-  { file: 'scene_1_3.png', queries: ['成何体统 王楚然 剧照 宫廷', '成何体统 御花园 剧照'] },
-  { file: 'scene_2_1.png', queries: ['成何体统 丞磊 剧照 书房', '丞磊 古装 帝王 剧照'] },
-  { file: 'scene_2_2.png', queries: ['古装 皇帝 朝堂 大殿 剧照', '成何体统 朝堂 剧照'] },
-  { file: 'scene_2_3.png', queries: ['王楚然 古装 宫廷 宴会 剧照', '成何体统 宫宴 剧照'] },
-  { file: 'scene_3_1.png', queries: ['丞磊 古装 暗夜 剑 剧照', '古装 刺客 暗杀 剧照'] },
-  { file: 'scene_3_2.png', queries: ['成何体统 丞磊 王楚然 互动 剧照', '成何体统 剧照 浪漫'] },
-  { file: 'scene_3_3.png', queries: ['古装 帝王 拔剑 夜晚 剧照', '丞磊 古装 打戏 剧照'] },
-  { file: 'scene_4_1.png', queries: ['成何体统 胡意旋 剧照', '胡意旋 古装 月夜 剧照'] },
-  { file: 'scene_4_2.png', queries: ['成何体统 剧照 群像', '成何体统 剧照 演员'] },
-  { file: 'scene_4_3.png', queries: ['中国古装剧 皇宫 密室 夜景', '古装 宫殿 烛火 剧照'] },
-  { file: 'scene_5_1.png', queries: ['中国古装剧 军营 将军 剧照', '古装 战场 铠甲 剧照'] },
-  { file: 'scene_5_2.png', queries: ['中国古装剧 皇宫 城门 夜景 剧照', '古装 禁军 宫门 剧照'] },
-  { file: 'scene_5_3.png', queries: ['成何体统 丞磊 王楚然 温柔 剧照', '成何体统 双人 剧照'] },
-  { file: 'scene_6_1.png', queries: ['中国古装剧 太后 宫廷 大殿 剧照', '古装 皇宫 对峙 剧照'] },
-  { file: 'scene_6_2.png', queries: ['成何体统 唐晓天 剧照', '中国古装剧 兵变 宫变 剧照'] },
-  { file: 'scene_6_3.png', queries: ['中国古装剧 皇帝 龙袍 皇位 剧照', '丞磊 帝王 龙袍 剧照'] },
-  { file: 'scene_7_1.png', queries: ['成何体统 电视剧 海报 横版', '中国古装剧 皇宫 盛世 大殿'] },
-  { file: 'scene_7_2.png', queries: ['王楚然 古装 书房 剧照', '古装 书桌 书信 剧照'] },
-  { file: 'scene_8_1.png', queries: ['成何体统 丞磊 王楚然 剧照 月夜', '成何体统 电视剧 剧照 高清', 'Wang Churan Cheng Lei How Dare You'] },
-  { file: 'scene_8_2.png', queries: ['王楚然 古装 红衣 婚服 凤冠 剧照', '中国古装剧 大婚 红衣 剧照'] },
-  { file: 'scene_8_3.png', queries: ['成何体统 丞磊 王楚然 官宣 剧照', 'How Dare You drama poster Cheng Lei Wang Churan'] },
+  // Ch.1 폭군의 침전과 영어 암호
+  { file: 'scene_1_1.png', queries: ['成何体统 丞磊 夏侯澹 剧照 高清', '成何体统 丞磊 王楚然 剧照'] },
+  { file: 'scene_1_2.png', queries: ['成何体统 丞磊 王楚然 剧照 高清', '成何体统 剧照 夜晚 对视'] },
+  { file: 'scene_1_3.png', queries: ['成何体统 王楚然 庾晚音 剧照 宫廷', '成何体统 丞磊 王楚然 合作 剧照'] },
+  // Ch.2 폭군 연기와 후궁의 기싸움
+  { file: 'scene_2_1.png', queries: ['成何体统 丞磊 帝王 朝堂 剧照', '丞磊 古装 帝王 书房 剧照'] },
+  { file: 'scene_2_2.png', queries: ['成何体统 王楚然 宫宴 剧照', '王楚然 古装 宫廷 宴会 剧照'] },
+  { file: 'scene_2_3.png', queries: ['成何体统 丞磊 王楚然 夜晚 烛火 剧照', '成何体统 双人 剧照 夜景'] },
+  // Ch.3 한재(旱災)의 징조와 빈 국고
+  { file: 'scene_3_1.png', queries: ['成何体统 丞磊 剧照 皱眉 沉思', '古装 皇帝 奏折 书房 剧照'] },
+  { file: 'scene_3_2.png', queries: ['成何体统 丞磊 书房 剧照', '古装 账本 书房 烛光 剧照'] },
+  { file: 'scene_3_3.png', queries: ['成何体统 王楚然 聪明 微笑 剧照', '成何体统 王楚然 书房 剧照'] },
+  // Ch.4 대기근 저지와 조정 숙청
+  { file: 'scene_4_1.png', queries: ['成何体统 朝堂 大殿 剧照', '古装 皇帝 朝堂 群臣 剧照'] },
+  { file: 'scene_4_2.png', queries: ['中国古装剧 查案 官兵 粮仓 剧照', '古装剧 审讯 大臣 朝堂 剧照'] },
+  { file: 'scene_4_3.png', queries: ['成何体统 丞磊 王楚然 笑容 剧照', '成何体统 丞磊 王楚然 官宣 剧照'] },
+  // Ch.5 단왕 하후박의 검은 그림자
+  { file: 'scene_5_1.png', queries: ['成何体统 唐晓天 夏侯泊 剧照', '唐晓天 古装 王爷 剧照 高清'] },
+  { file: 'scene_5_2.png', queries: ['成何体统 唐晓天 剧照 暗夜', '古装 皇宫 暗探 密谋 剧照'] },
+  { file: 'scene_5_3.png', queries: ['成何体统 丞磊 暗夜 霸气 剧照', '中国古装剧 皇宫 夜景 乌云 剧照'] },
+  // Ch.6 암살의 밤과 독화살
+  { file: 'scene_6_1.png', queries: ['成何体统 刺客 暗杀 夜晚 剧照', '古装 刺客 拔剑 夜晚 剧照'] },
+  { file: 'scene_6_2.png', queries: ['丞磊 古装 打戏 剑 剧照', '成何体统 丞磊 受伤 剧照'] },
+  { file: 'scene_6_3.png', queries: ['王楚然 古装 雨夜 哭戏 剧照', '成何体统 王楚然 担忧 剧照'] },
+  // Ch.7 이독제독(以毒制毒)과 젖은 간호
+  { file: 'scene_7_1.png', queries: ['中国古装剧 太医 药碗 煎药 剧照', '古装 宫廷 解药 医馆 剧照'] },
+  { file: 'scene_7_2.png', queries: ['成何体统 丞磊 王楚然 温柔 互动 剧照', '成何体统 丞磊 王楚然 病床 照顾 剧照'] },
+  { file: 'scene_7_3.png', queries: ['成何体统 丞磊 王楚然 浪漫 牵手 剧照', '成何体统 丞磊 王楚然 清晨 剧照'] },
+  // Ch.8 원작 여주인공 사영아의 등장
+  { file: 'scene_8_1.png', queries: ['成何体统 胡意旋 谢永儿 剧照 高清', '胡意旋 古装 宫廷 剧照'] },
+  { file: 'scene_8_2.png', queries: ['成何体统 王楚然 胡意旋 剧照', '成何体统 剧照 女主 对峙'] },
+  { file: 'scene_8_3.png', queries: ['成何体统 胡意旋 沉思 剧照', '胡意旋 古装 月夜 剧照'] },
+  // Ch.9 사영아 포섭과 역전의 서막
+  { file: 'scene_9_1.png', queries: ['中国古装剧 喝茶 宫廷 亭子 剧照', '王楚然 古装 喝茶 剧照'] },
+  { file: 'scene_9_2.png', queries: ['唐晓天 胡意旋 古装 剧照', '成何体统 唐晓天 皱眉 剧照'] },
+  { file: 'scene_9_3.png', queries: ['成何体统 剧照 群像 演员', '成何体统 主演 合照 剧照'] },
+  // Ch.10 치수(治水) 사업과 민심 회복
+  { file: 'scene_10_1.png', queries: ['中国古装剧 暴雨 洪水 河堤 剧照', '古装剧 治水 百姓 剧照'] },
+  { file: 'scene_10_2.png', queries: ['中国古装剧 江南 水车 河道 风景', '古装剧 工匠 图纸 剧照'] },
+  { file: 'scene_10_3.png', queries: ['成何体统 丞磊 微服私访 剧照', '中国古装剧 繁华 街道 百姓 剧照'] },
+  // Ch.11 북방 전선의 위기와 친정(親征)
+  { file: 'scene_11_1.png', queries: ['中国古装剧 边关 烽火 军报 剧照', '古装 战场 烽火台 剧照'] },
+  { file: 'scene_11_2.png', queries: ['成何体统 丞磊 王楚然 离别 拥抱 剧照', '丞磊 王楚然 古装 拥抱 剧照'] },
+  { file: 'scene_11_3.png', queries: ['中国古装剧 军营 帅帐 将军 剧照', '古装 铠甲 骑马 军队 剧照'] },
+  // Ch.12 호위무사 북주 합류와 설원 결전
+  { file: 'scene_12_1.png', queries: ['中国古装剧 侍卫 剑客 雪景 剧照', '古装 侠客 持剑 剧照 高清'] },
+  { file: 'scene_12_2.png', queries: ['中国古装剧 雪地 战场 打戏 剧照', '古装 武将 雪中 拔剑 剧照'] },
+  { file: 'scene_12_3.png', queries: ['中国古装剧 凯旋 军队 城门 剧照', '古装 皇帝 凯旋 归来 剧照'] },
+  // Ch.13 태후의 반격과 후궁 감금
+  { file: 'scene_13_1.png', queries: ['中国古装剧 太后 凤冠 威严 剧照', '古装 太后 慈宁宫 剧照'] },
+  { file: 'scene_13_2.png', queries: ['王楚然 古装 冷宫 囚禁 剧照', '成何体统 王楚然 悲伤 剧照'] },
+  { file: 'scene_13_3.png', queries: ['中国古装剧 密道 暗室 火把 剧照', '古装 皇宫 潜入 夜行 剧照'] },
+  // Ch.14 태후 폐위와 태화전 정변
+  { file: 'scene_14_1.png', queries: ['中国古装剧 太和殿 宫变 对峙 剧照', '古装 皇宫 大殿 剑拔弩张 剧照'] },
+  { file: 'scene_14_2.png', queries: ['中国古装剧 禁军 宫门 对峙 剧照', '古装 侍卫 护驾 拔剑 剧照'] },
+  { file: 'scene_14_3.png', queries: ['丞磊 古装 龙袍 皇位 帝王 剧照', '中国古装剧 皇帝 登基 龙椅 剧照'] },
+  // Ch.15 단왕의 최후 발악과 도성 내전
+  { file: 'scene_15_1.png', queries: ['中国古装剧 攻城 兵变 火光 剧照', '古装 叛军 城墙 夜晚 剧照'] },
+  { file: 'scene_15_2.png', queries: ['中国古装剧 城楼 皇帝 持剑 剧照', '丞磊 古装 战损 铠甲 剧照'] },
+  { file: 'scene_15_3.png', queries: ['唐晓天 古装 落魄 战败 剧照', '古装 反派 王爷 结局 剧照'] },
+  // Ch.16 새로운 성군과 태평성대
+  { file: 'scene_16_1.png', queries: ['中国古装剧 皇宫 盛世 朝贺 剧照', '成何体统 电视剧 海报 横版 高清'] },
+  { file: 'scene_16_2.png', queries: ['中国古装剧 温泉 宫殿 浪漫 剧照', '王楚然 古装 沐浴 温泉 剧照'] },
+  { file: 'scene_16_3.png', queries: ['中国古装剧 宫廷 烟花 夜景 浪漫 剧照', '古装 皇城 夜景 灯笼 剧照'] },
+  // Ch.17 10년의 진실 — 어서방 비밀 서재
+  { file: 'scene_17_1.png', queries: ['王楚然 古装 书房 书信 剧照', '古装 书桌 日记 宣纸 剧照'] },
+  { file: 'scene_17_2.png', queries: ['丞磊 古装 孤独 落泪 背影 剧照', '成何体统 丞磊 眼神 虐心 剧照'] },
+  { file: 'scene_17_3.png', queries: ['成何体统 丞磊 王楚然 含泪 拥抱 剧照', '成何体统 丞磊 王楚然 唯美 剧照'] },
+  // Ch.18 차원의 경계와 운명의 선택
+  { file: 'scene_18_1.png', queries: ['中国古装剧 星空 幻境 奇幻 剧照', '古装 梦境 光芒 宫殿 剧照'] },
+  { file: 'scene_18_2.png', queries: ['成何体统 丞磊 王楚然 深情 对视 剧照', '丞磊 王楚然 剧照 月光'] },
+  { file: 'scene_18_3.png', queries: ['成何体统 丞磊 王楚然 牵手 背影 剧照', '成何体统 剧照 结局 唯美'] },
+  // Ch.19 황궁 대혼과 영원한 서약
+  { file: 'scene_19_1.png', queries: ['王楚然 古装 红衣 婚服 凤冠 剧照', '成何体统 王楚然 红衣 造型 剧照'] },
+  { file: 'scene_19_2.png', queries: ['中国古装剧 皇宫 大婚 红衣 拜堂 剧照', '古装 婚礼 红绸 宫殿 剧照'] },
+  { file: 'scene_19_3.png', queries: ['成何体统 丞磊 王楚然 红衣 同框 剧照', '中国古装剧 新婚 洞房 烛火 剧照'] },
+  // Ch.20 성하체통 — 현대의 아침과 재회
+  { file: 'scene_20_1.png', queries: ['现代 都市 清晨 阳光 卧室 剧照', '王楚然 现代装 清晨 剧照 高清'] },
+  { file: 'scene_20_2.png', queries: ['丞磊 王楚然 现代 同框 杂志 写真', '丞磊 王楚然 现代 咖啡厅 剧照'] },
+  { file: 'scene_20_3.png', queries: ['成何体统 丞磊 王楚然 海报 高清 横版', 'How Dare You Cheng Lei Wang Churan poster'] },
 ];
 
 function decodeHtml(str) {

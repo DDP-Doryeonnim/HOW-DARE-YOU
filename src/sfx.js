@@ -51,28 +51,13 @@ class ImperialAudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.bgmProbed) {
-      this.probeBgm();
-    } else {
-      this._syncBgmState();
-    }
+    this._syncBgmState();
   }
 
+  // 외부 bgm.mp3 미번들 환경에서 불필요한 404 HEAD 네트워크 노이즈를 방지합니다.
   async probeBgm() {
-    if (this.bgmProbed) return;
     this.bgmProbed = true;
-    try {
-      const resp = await fetch('./assets/audio/bgm.mp3', { method: 'HEAD' });
-      if (resp.ok) {
-        this.bgmAudio = new Audio('./assets/audio/bgm.mp3');
-        this.bgmAudio.loop = true;
-        this.bgmAudio.volume = Math.min(0.45, this.volume * 0.55);
-        this.bgmAvailable = true;
-        this._syncBgmState();
-      }
-    } catch (_) {
-      this.bgmAvailable = false;
-    }
+    this.bgmAvailable = false;
   }
 
   _syncBgmState() {

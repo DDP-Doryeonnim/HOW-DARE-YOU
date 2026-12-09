@@ -212,6 +212,33 @@ body[data-theme="dark"] .brand-title {
   white-space: nowrap;
 }
 
+.hud-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.test-level-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-gold);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.test-level-select:hover,
+.test-level-select:focus {
+  border-color: var(--gold);
+}
+
 .hud-right {
   display: flex;
   align-items: center;
@@ -319,7 +346,7 @@ body[data-theme="dark"] .brand-title {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 10px 12px 22px;
   background: var(--bg-pane);
   border-right: 1px solid var(--border-gold);
   overflow-y: auto;
@@ -660,6 +687,7 @@ body[data-theme="dark"] .vn-text.system-text {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -673,6 +701,12 @@ body[data-theme="dark"] .vn-text.system-text {
 .guide-actions {
   display: flex;
   gap: 5px;
+  flex-shrink: 0;
+}
+
+.guide-actions .vn-mini-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cross-recipe-box {
@@ -874,14 +908,15 @@ body[data-theme="dark"] .order-tag {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   height: 44px;
 }
 
 .req-icon-slot {
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
   border-radius: 10px;
   display: grid;
   place-items: center;
@@ -976,11 +1011,11 @@ body[data-theme="dark"] .order-tag {
 .recipe-pop-chain {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 5px;
   flex-wrap: nowrap;
   overflow-x: auto;
-  padding: 4px 2px;
+  padding: 4px 6px;
 }
 
 .recipe-pop-cross-grid {
@@ -1232,11 +1267,11 @@ body[data-theme="dark"] .nav-tab-btn.active {
 .nav-tab-btn.active::before {
   content: '';
   position: absolute;
-  top: 0;
-  left: 20%;
-  right: 20%;
-  height: 3px;
-  border-radius: 0 0 4px 4px;
+  top: 2px;
+  left: 22%;
+  right: 22%;
+  height: 2.5px;
+  border-radius: 999px;
   background: var(--crimson);
 }
 
@@ -1380,19 +1415,21 @@ body[data-theme="dark"] .nav-tab-btn.active::before {
   left: 50%;
   bottom: 122px;
   transform: translateX(-50%) translateY(14px);
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(30, 14, 20, 0.92);
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: rgba(30, 14, 20, 0.94);
   border: 1px solid var(--gold);
   color: #fff6e0;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.38;
   font-weight: 600;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
   z-index: 90;
-  max-width: 90vw;
+  max-width: 88vw;
   text-align: center;
+  word-break: keep-all;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
@@ -1401,19 +1438,19 @@ body[data-theme="dark"] .nav-tab-btn.active::before {
   transform: translateX(-50%) translateY(0);
 }
 
-/* ================== 모달 공통 (하단 고정 네비게이션 바 위로 표시) ================== */
+/* ================== 모달 공통 (전체 화면 백드롭 일관 적용) ================== */
 .modal-backdrop {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  bottom: 56px;
+  bottom: 0;
   background: rgba(15, 8, 12, 0.62);
   backdrop-filter: blur(4px);
   display: grid;
   place-items: center;
   padding: 12px;
-  z-index: 80;
+  z-index: 120;
 }
 
 .modal-panel {
@@ -1498,6 +1535,29 @@ body[data-theme="dark"] .nav-tab-btn.active::before {
   align-content: start;
   gap: 12px;
   overflow-y: auto;
+}
+
+.archive-chapter-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--crimson);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.archive-ch-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-sub);
+  white-space: nowrap;
 }
 
 .archive-card {
@@ -1675,6 +1735,100 @@ body[data-theme="dark"] .btn-danger {
   filter: brightness(0.95);
 }
 
+/* 황실 보관 창고 모달 스타일 */
+.inventory-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inv-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inv-section-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.inv-slot {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-gold);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.inv-slot:hover {
+  transform: translateY(-2px);
+  border-color: var(--crimson);
+}
+
+.inv-slot.empty {
+  background: var(--bg-subtle);
+  border-style: dashed;
+  cursor: default;
+  opacity: 0.6;
+}
+
+.inv-slot.empty:hover {
+  transform: none;
+  border-color: var(--border-gold);
+}
+
+.inv-slot.retired {
+  background: var(--bg-subtle);
+  border-style: solid;
+  border-color: rgba(198, 150, 44, 0.45);
+  cursor: default;
+  opacity: 0.85;
+}
+
+.inv-slot.retired:hover {
+  transform: none;
+  border-color: rgba(198, 150, 44, 0.45);
+}
+
+.inv-slot-name {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mission-gate-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--crimson);
+}
+
+body[data-theme="dark"] .mission-gate-pill {
+  color: #f6dc8b;
+}
+
 /* ================== 모바일 풀스크린 몰입형 (< 960px: 상하 분할 완전 제거) ================== */
 @media (max-width: 959px) {
   .mobile-only {
@@ -1783,38 +1937,38 @@ body[data-theme="dark"] .btn-danger {
   .scene-badge {
     font-size: 11px;
     padding: 2px 8px;
-    max-width: 195px;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .test-level-select {
+    height: 26px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    max-width: 88px;
+    white-space: nowrap;
   }
 
   .xp-track {
     width: 64px;
   }
 
-  /* BUG-06 수정: 협폭 모바일에서 보관함 텍스트 축약해 인스펙터 가독 폭 확보 */
+  /* 모바일 하단 액션 바 가독성 확보 (아이템명 잘림 방지 + 창고 라벨 유지) */
   .merge-action-bar {
     gap: 5px;
     padding: 5px 6px;
   }
 
   .btn-gift {
-    padding: 0 7px;
+    padding: 0 6px;
     gap: 3px;
-  }
-
-  .btn-gift > span:first-child {
-    display: none;
-  }
-
-  .btn-gift::before {
-    content: '🎁';
-    font-size: 14px;
+    font-size: 10.5px;
   }
 
   .btn-auto-merge {
-    padding: 0 10px;
-    font-size: 12px;
+    padding: 0 9px;
+    font-size: 11.5px;
   }
 
   .inspector-box {
@@ -1823,7 +1977,24 @@ body[data-theme="dark"] .btn-danger {
   }
 
   .inspector-icon {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .inspector-name {
+    font-size: 11.5px;
+  }
+
+  .inspector-desc {
+    font-size: 9.5px;
+  }
+
+  .inspector-actions {
+    gap: 3px;
+  }
+
+  .inspector-actions .vn-mini-btn {
+    padding: 3px 5px;
+    font-size: 10px;
   }
 }

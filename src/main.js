@@ -7,29 +7,44 @@
  */
 
 import {
+  BOARD_PATTERNS,
   ENERGY_CONFIG,
   GENERATOR_LEVELS,
+  INVENTORY_CONFIG,
+  MAX_GENERATOR_LEVEL,
+  MAX_PLAYER_LEVEL,
+  getActiveCrossPair,
+  getActiveTreesForSceneAndLevel,
   getItemMeta,
+  getMaxTierForLevel,
   getSceneCrossId,
-  getSceneTreeKeys,
+  getSeasonForLevel,
   getTreeCssColor,
+  getTreeMeta,
   getXpProgress,
 } from './config.js';
 import {
   activateGenerator,
   applyOfflineEnergyRegen,
   autoMergeAll,
+  buyBubble,
   claimGiftFromQueue,
   consumeEnergyItem,
   deliverOrder,
   enterFreePlayMode,
+  expandInventory,
   findMatchingBoardCells,
   getNextEnergyCountdownMs,
   performDrop,
+  popBubble,
   refillEnergyWithCoins,
   refreshGeneratorCooldowns,
+  retrieveFromInventory,
   sellBoardItem,
+  setPlayerLevelForTest,
   setupSceneBoard,
+  storeInInventory,
+  tickBubbles,
   upgradeGenerator,
 } from './engine.js';
 import {
@@ -84,6 +99,7 @@ const dom = {
   energyValue: document.getElementById('energyValue'),
   energyTimer: document.getElementById('energyTimer'),
   coinValue: document.getElementById('coinValue'),
+  testLevelSelect: document.getElementById('testLevelSelect'),
   archiveCount: document.getElementById('archiveCount'),
   storyPane: document.getElementById('storyPane'),
   recipePopover: document.getElementById('recipePopover'),
@@ -156,6 +172,7 @@ const dom = {
   btnThemeDark: document.getElementById('btnThemeDark'),
   chkSfx: document.getElementById('chkSfx'),
   chkHaptic: document.getElementById('chkHaptic'),
+  chkProtectOrders: document.getElementById('chkProtectOrders'),
   rngVolume: document.getElementById('rngVolume'),
   chkBgm: document.getElementById('chkBgm'),
   rngTypeSpeed: document.getElementById('rngTypeSpeed'),
@@ -164,6 +181,16 @@ const dom = {
   btnImportBackup: document.getElementById('btnImportBackup'),
   statsSummary: document.getElementById('statsSummary'),
   btnResetGame: document.getElementById('btnResetGame'),
+
+  inventoryModal: document.getElementById('inventoryModal'),
+  invCapLabel: document.getElementById('invCapLabel'),
+  btnExpandInventory: document.getElementById('btnExpandInventory'),
+  inventoryGrid: document.getElementById('inventoryGrid'),
+  giftQueueLabel: document.getElementById('giftQueueLabel'),
+  btnClaimGift: document.getElementById('btnClaimGift'),
+  giftQueueGrid: document.getElementById('giftQueueGrid'),
+  retiredGenLabel: document.getElementById('retiredGenLabel'),
+  retiredGenGrid: document.getElementById('retiredGenGrid'),
 };
 
 // ================== 유틸리티: 단일 비누적 토스트 & 2단계 이미지 로더 ==================
@@ -386,7 +413,9 @@ function finishVnSequence() {
     state.scenePhase = 'merge';
     saveState(state);
     renderAll();
-    showToast(`${getCurrentScene().code} 머지 미션 개시! Lv.4 두 종을 합성해 결실을 완성하세요.`);
+    const maxT = state.sceneMaxTier || getMaxTierForLevel(state.level);
+    const reqO = state.sceneOrdersRequired || 3;
+    showToast(`${getCurrentScene().code} 개시! 일반 의뢰 ${reqO}건 + Lv.${maxT} 크로스 결실을 완성하세요.`);
     return;
   }
 
@@ -412,8 +441,8 @@ function finishVnSequence() {
       );
       startVnSequence(nextScene.intro);
     } else {
-      // Scene 8-3 진엔딩 완료 -> 무한 야사 모드 자동 개방
-      enterFreePlayMode(state, '8_3');
+      // Scene 20-3 진엔딩 완료 -> 무한 야사 모드 자동 개방
+      enterFreePlayMode(state, '20_3');
       selectedKey = null;
       renderer?.setSelectedKey(null);
       saveState(state);
@@ -471,6 +500,24 @@ function handleCellTap(key) {
   if (!cell) {
     selectedKey = null;
     renderer.setSelectedKey(null);
+    renderInspector();
+    return;
+  }
+
+  // 황금 버블 선택
+  if (cell.id === 'bubble') {
+    selectedKey = key;
+    renderer.setSelectedKey(key);
+    sfx.playTap();
+    renderInspector();
+    return;
+  }
+
+  // 봉인된 칸 선택
+  if (cell.sealed) {
+    selectedKey = key;
+    renderer.setSelectedKey(key);
+    sfx.playTap();
     renderInspector();
     return;
   }
@@ -543,6 +590,12 @@ function handleCellDrop(fromKey, toKey) {
     return;
   }
 
+  if (res.action === 'sealed_blocked') {
+    sfx.playError();
+    showToast('봉인된 칸은 같은 그림의 아이템으로 합쳐야 해제됩니다!');
+    return;
+  }
+
   if (res.action === 'move' || res.action === 'swap') {
     selectedKey = toKey;
     renderer.setSelectedKey(toKey);
@@ -575,9 +628,16 @@ function handleCellDrop(fromKey, toKey) {
       showToast(`중복 정제 보너스! 은자 +${res.coinGain}, 에너지 +${res.energyGain}, XP +${res.xpGain}`);
     } else {
       sfx.playMerge(meta?.lv || 2);
-      renderer.playMergeSparks(toKey, res.resultId, (meta?.lv || 1) >= 4);
-      if (res.newlyDiscovered) {
+      renderer.playMergeSparks(toKey, res.resultId, (meta?.lv || 1) >= 4 || res.unsealed);
+      if (res.unsealed) {
+        renderer.playFloatingText(toKey, '✦ 봉인 해제! +15 XP', 0x9bffd4);
+        showToast('✦ 금실 봉인 해제! 보드 공간이 개방되었습니다.');
+      } else if (res.newlyDiscovered) {
         renderer.playFloatingText(toKey, `신규 발견! +${res.xpGain} XP`, 0xffe894);
+      }
+      if (res.bubbleKey) {
+        renderer.triggerBounce(res.bubbleKey, 0.28, 0.35);
+        showToast('✨ 행운의 황금 버블 출현! (30초 내 은자로 복제 가능)');
       }
     }
 
@@ -639,7 +699,11 @@ function handleOrderDeliver(orderId) {
   const res = deliverOrder(state, orderId);
   if (!res.ok) {
     sfx.playError();
-    showToast('필요한 아이템이 보드에 부족합니다.');
+    if (res.reason === 'orders_required') {
+      showToast(`필수 일반 의뢰를 먼저 완료하세요! (${res.done}/${res.required} 완료)`);
+    } else {
+      showToast('필요한 아이템이 보드에 부족합니다.');
+    }
     return;
   }
 
@@ -663,7 +727,7 @@ function handleOrderDeliver(orderId) {
     const curScene = getCurrentScene();
     showToast(`★ ${curScene.code} 핵심 결실 납품 완료! 클라이맥스 개막`);
     startVnSequence(curScene.climax);
-  } else {
+  } else if (!res.levelUpInfo) {
     showToast(
       `의뢰 완료! +${res.order.rewards.coins} 은자, +${res.order.rewards.energy} 에너지, +${res.order.rewards.xp} XP`
     );
@@ -672,8 +736,19 @@ function handleOrderDeliver(orderId) {
 
 function handleLevelUpNotice(info) {
   if (!info) return;
-  const expandMsg = info.expanded ? ` · 보드 확장 (${info.cols}×${info.rows})` : '';
-  showToast(`★ Lv.${info.nextLevel} 승급! (+${info.bonusCoins}🪙 +${info.bonusEnergy}⚡${expandMsg})`);
+  const expandMsg = info.expanded ? ` · 보드 확장(${info.cols}×${info.rows})` : '';
+  const newTreeNames = (info.newlyUnlockedTrees || [])
+    .map((k) => getTreeMeta(k)?.name)
+    .filter(Boolean);
+  const retiredNames = (info.retiredTrees || [])
+    .map((k) => getTreeMeta(k)?.name)
+    .filter(Boolean);
+  const treeMsg = newTreeNames.length > 0 ? ` · ✦ 신규 [${newTreeNames.join(', ')}] 합류` : '';
+  const retireMsg = retiredNames.length > 0 ? ` · 은퇴 [${retiredNames.join(', ')}]` : '';
+  const refundMsg = info.refundCoins > 0 ? ` (+${info.refundCoins}🪙 환급)` : '';
+  showToast(
+    `★ Lv.${info.nextLevel} 승급! (+${info.bonusCoins}🪙 +${info.bonusEnergy}⚡${expandMsg}${treeMsg}${retireMsg}${refundMsg})`
+  );
   renderer?.resize(state.board.cols, state.board.rows);
 }
 
@@ -684,11 +759,15 @@ function renderHud() {
   const xpInfo = getXpProgress(state.xp);
 
   dom.sceneBadge.textContent = state.freePlayMode
-    ? `무한 야사 · ${scene.code}`
-    : `Ch.${scene.chapter} · ${scene.code}`;
+    ? `야사 · ${scene.id.replace('_', '-')}`
+    : `Ch.${scene.chapter} · ${scene.id.replace('_', '-')}`;
   dom.levelBadge.textContent = `Lv.${state.level}`;
+  if (dom.testLevelSelect && dom.testLevelSelect.options.length > 0) {
+    const clampedLv = Math.min(MAX_PLAYER_LEVEL, Math.max(1, state.level));
+    dom.testLevelSelect.value = String(clampedLv);
+  }
   dom.xpFill.style.width = `${Math.round(xpInfo.ratio * 100)}%`;
-  dom.xpText.textContent = `${xpInfo.current}/${xpInfo.needed}`;
+  dom.xpText.textContent = xpInfo.isMax ? 'MAX' : `${xpInfo.current}/${xpInfo.needed}`;
   dom.energyValue.textContent = `${state.energy}`;
   dom.coinValue.textContent = `${state.coins}`;
   dom.archiveCount.textContent = `${state.unlockedScenes.length}/${STORY_SCENES.length}`;
@@ -703,10 +782,12 @@ function renderHud() {
     dom.energyTimer.textContent = `+1 (${m}:${s})`;
   }
 
-  // 보관함 버튼
+  // 황실 보관 창고 버튼 (임시 창고 + 수령 대기함)
+  const invLen = state.inventory?.length || 0;
+  const invCap = state.inventoryCapacity || INVENTORY_CONFIG.initialCapacity;
   const qLen = state.giftQueue?.length || 0;
-  dom.giftCountBadge.textContent = `${qLen}`;
-  dom.btnGiftQueue.disabled = qLen === 0;
+  dom.giftCountBadge.textContent = qLen > 0 ? `${invLen}/${invCap}+${qLen}` : `${invLen}/${invCap}`;
+  dom.btnGiftQueue.disabled = false;
 }
 
 function renderStoryStage() {
@@ -727,45 +808,61 @@ function renderStoryStage() {
 
   applyFlickerFreeImage(dom.sceneStillImg, scene.image, getFallbackSceneDataUrl(scene));
 
-  // 크로스 머지 조합 가이드 갱신
-  const [t1Key, t2Key] = getSceneTreeKeys(scene.id);
-  const t1Lv4 = getItemMeta(`${t1Key}_4`);
-  const t2Lv4 = getItemMeta(`${t2Key}_4`);
+  // 크로스 머지 조합 가이드 & 활성 트리 목록 (Travel Town 롤링 은퇴 연동 · 4/6/7/8단계 동적 반영)
+  const maxTier = state.sceneMaxTier || getMaxTierForLevel(state.level);
+  const activeTrees =
+    Array.isArray(state.activeTrees) && state.activeTrees.length >= 2
+      ? state.activeTrees
+      : getActiveTreesForSceneAndLevel(scene.id, state.level);
+  const [t1Key, t2Key] = getActiveCrossPair(activeTrees, scene.id, state.level);
+  const t1Meta = getTreeMeta(t1Key);
+  const t2Meta = getTreeMeta(t2Key);
+  const t1Max = getItemMeta(`${t1Key}_${maxTier}`);
+  const t2Max = getItemMeta(`${t2Key}_${maxTier}`);
   const crossMeta = getItemMeta(getSceneCrossId(scene.id));
 
+  const ordDone = state.sceneOrdersDone || 0;
+  const ordReq = state.sceneOrdersRequired || 3;
+  const ordLabel = ordDone >= ordReq ? `의뢰 ${ordReq}/${ordReq} ✓` : `의뢰 ${ordDone}/${ordReq}`;
+  const seasonNum = getSeasonForLevel(state.level);
+  const patInfo = BOARD_PATTERNS[state.boardPattern || scene.boardPattern] || BOARD_PATTERNS.standard;
+
   dom.guideTitle.textContent = state.freePlayMode
-    ? `무한 야사 조합식 (${scene.code})`
-    : `${scene.code} 핵심 결실 조합식`;
+    ? `무한 야사 (${scene.code} · S${seasonNum} · ${patInfo.label} · ${maxTier}단)`
+    : `${scene.code} · S${seasonNum} · ${patInfo.label} (${ordLabel})`;
+
+  const activeChainsHtml = activeTrees
+    .map((k, idx) => {
+      const tm = getTreeMeta(k);
+      if (!tm) return '';
+      const isNewest = idx >= activeTrees.length - 2;
+      const badge = isNewest ? '핵심' : `활성 ${idx + 1}`;
+      return `<div class="tree-chain-card"><div class="tree-chain-title">${badge} · ${tm.name} (${tm.crest})</div><div class="tree-chain-steps">${tm.items.slice(0, maxTier).map((it) => it.name).join(' → ')}</div></div>`;
+    })
+    .join('');
 
   dom.crossRecipeBox.innerHTML = `
     <div class="recipe-formula">
       <div class="recipe-node">
-        ${renderItemIconSvg(t1Lv4.id, 34)}
-        <div class="recipe-node-name">${t1Lv4.name}</div>
-        <div class="recipe-node-sub">${scene.tree1.name} Lv.4</div>
+        ${renderItemIconSvg(t1Max.id, 34)}
+        <div class="recipe-node-name">${t1Max.name}</div>
+        <div class="recipe-node-sub">${t1Meta.name} Lv.${maxTier}</div>
       </div>
       <span class="recipe-op">+</span>
       <div class="recipe-node">
-        ${renderItemIconSvg(t2Lv4.id, 34)}
-        <div class="recipe-node-name">${t2Lv4.name}</div>
-        <div class="recipe-node-sub">${scene.tree2.name} Lv.4</div>
+        ${renderItemIconSvg(t2Max.id, 34)}
+        <div class="recipe-node-name">${t2Max.name}</div>
+        <div class="recipe-node-sub">${t2Meta.name} Lv.${maxTier}</div>
       </div>
       <span class="recipe-op">=</span>
       <div class="recipe-node">
         ${renderItemIconSvg(crossMeta.id, 36)}
-        <div class="recipe-node-name" style="color:#f6dc8b">★ ${crossMeta.name}</div>
-        <div class="recipe-node-sub">씬 핵심 결실</div>
+        <div class="recipe-node-name" style="color:var(--crimson)">★ ${crossMeta.name}</div>
+        <div class="recipe-node-sub">활성 2종 Lv.${maxTier} 합성</div>
       </div>
     </div>
     <div class="tree-chains">
-      <div class="tree-chain-card">
-        <div class="tree-chain-title">트리 1 · ${scene.tree1.name}</div>
-        <div class="tree-chain-steps">${scene.tree1.items.join(' → ')}</div>
-      </div>
-      <div class="tree-chain-card">
-        <div class="tree-chain-title">트리 2 · ${scene.tree2.name}</div>
-        <div class="tree-chain-steps">${scene.tree2.items.join(' → ')}</div>
-      </div>
+      ${activeChainsHtml}
     </div>
   `;
 
@@ -788,18 +885,32 @@ function renderStoryStage() {
 
 function renderOrders() {
   const cells = state.board.cells;
-  const html = state.orders
-    .map((order) => {
-      const matchedCells = findMatchingBoardCells(cells, order.requires);
-      const isReady = Boolean(matchedCells);
+  const ordersDone = state.sceneOrdersDone || 0;
+  const ordersReq = state.sceneOrdersRequired || 3;
 
+  // 각 의뢰의 납품 준비 상태 계산 후 정렬:
+  // 1순위: ★ 결실 (항상 맨 앞 고정)
+  // 2순위: 준비 완료된 일반 의뢰 (결실 바로 뒤로 자동 이동!)
+  // 3순위: 준비 중인 일반 의뢰 (원래 순서 유지)
+  const enriched = state.orders.map((order, origIdx) => {
+    const matchedCells = findMatchingBoardCells(cells, order.requires);
+    const gateMet = !order.isMainMission || state.freePlayMode || ordersDone >= ordersReq;
+    const isReady = Boolean(matchedCells) && gateMet;
+    const sortRank = order.isMainMission ? 0 : isReady ? 1 : 2;
+    return { order, origIdx, matchedCells, gateMet, isReady, sortRank };
+  });
+
+  enriched.sort((a, b) => a.sortRank - b.sortRank || a.origIdx - b.origIdx);
+
+  const html = enriched
+    .map(({ order, gateMet, isReady }) => {
       // 개별 요구 아이템 매칭 상태 (used Set 동일 적용 · 텍스트 제거, 2.5D 그림 + 생성기 컬러 도트 + 탭 시 제작 경로)
       const used = new Set();
       const reqHtml = order.requires
         .map((reqId) => {
           const meta = getItemMeta(reqId);
           const found = Object.keys(cells).find(
-            (k) => !used.has(k) && cells[k] && cells[k].id === reqId
+            (k) => !used.has(k) && cells[k] && !cells[k].sealed && cells[k].id === reqId
           );
           if (found) used.add(found);
           const isCross = meta?.kind === 'special';
@@ -816,12 +927,17 @@ function renderOrders() {
         })
         .join('');
 
-      const btnSlot = isReady
-        ? `<button class="btn-deliver ${order.isMainMission ? 'main-btn' : ''}" data-deliver-id="${order.id}" type="button">${order.isMainMission ? '★ 결실 납품' : '배달하기'}</button>`
-        : `<div class="order-pending-label">${order.isMainMission ? '핵심 결실' : '준비 중'}</div>`;
+      let btnSlot = '';
+      if (isReady) {
+        btnSlot = `<button class="btn-deliver ${order.isMainMission ? 'main-btn' : ''}" data-deliver-id="${order.id}" type="button">${order.isMainMission ? '★ 결실 납품' : '배달하기'}</button>`;
+      } else if (order.isMainMission && !state.freePlayMode && !gateMet) {
+        btnSlot = `<div class="order-pending-label mission-gate-pill">🔒 의뢰 ${ordersDone}/${ordersReq}</div>`;
+      } else {
+        btnSlot = `<div class="order-pending-label">${order.isMainMission ? '핵심 결실' : '준비 중'}</div>`;
+      }
 
       return `
-        <article class="order-card ${order.isMainMission ? 'main-mission' : ''} ${isReady ? 'ready' : ''}">
+        <article class="order-card ${order.isMainMission ? 'main-mission' : ''} ${isReady ? 'ready' : ''}" data-order-id="${order.id}">
           <div class="order-top">
             <span class="order-tag">${order.isMainMission ? '★ 결실' : '의뢰'}</span>
             <span class="order-rewards">+${order.rewards.coins}🪙 +${resEnergyLabel(order.rewards.energy)}</span>
@@ -844,26 +960,27 @@ function openRecipePopover(itemId) {
   if (!meta || !dom.recipePopover) return;
 
   if (meta.kind === 'special') {
-    // BUG-01 & BUG-04 수정: 양쪽 생성기 1·2 모두 표기 + 핵심 결실 이름 말줄임 없이 전체 표시
+    // 현재 레벨의 활성 트리 최신 2종 + 목표 단계(4/6/7/8)에 맞춘 핵심 결실 제작법
     const sc = getCurrentScene();
-    const [t1Key, t2Key] = getSceneTreeKeys(meta.sceneId || sc.id);
-    const t1Lv4 = getItemMeta(`${t1Key}_4`);
-    const t2Lv4 = getItemMeta(`${t2Key}_4`);
+    const maxTier = state.sceneMaxTier || getMaxTierForLevel(state.level);
+    const [t1Key, t2Key] = getActiveCrossPair(state.activeTrees, meta.sceneId || sc.id, state.level);
+    const t1Max = getItemMeta(`${t1Key}_${maxTier}`);
+    const t2Max = getItemMeta(`${t2Key}_${maxTier}`);
     const gen1Meta = getItemMeta(`gen_${t1Key}`);
     const gen2Meta = getItemMeta(`gen_${t2Key}`);
-    dom.recipePopTitle.textContent = `★ 핵심 결실 제작법`;
+    dom.recipePopTitle.textContent = `★ 핵심 결실 제작법 (${maxTier}단계)`;
     dom.recipePopBody.innerHTML = `
       <div class="recipe-pop-cross-grid">
         <div class="recipe-pop-branch">
           <div class="recipe-pop-step">${renderItemIconSvg(gen1Meta.id, 28)}<span>${gen1Meta.name}</span></div>
           <span class="recipe-pop-arrow">→</span>
-          <div class="recipe-pop-step">${renderItemIconSvg(t1Lv4.id, 32)}<span>${t1Lv4.name}</span></div>
+          <div class="recipe-pop-step">${renderItemIconSvg(t1Max.id, 32)}<span>${t1Max.name}</span></div>
         </div>
         <span class="recipe-pop-arrow">+</span>
         <div class="recipe-pop-branch">
           <div class="recipe-pop-step">${renderItemIconSvg(gen2Meta.id, 28)}<span>${gen2Meta.name}</span></div>
           <span class="recipe-pop-arrow">→</span>
-          <div class="recipe-pop-step">${renderItemIconSvg(t2Lv4.id, 32)}<span>${t2Lv4.name}</span></div>
+          <div class="recipe-pop-step">${renderItemIconSvg(t2Max.id, 32)}<span>${t2Max.name}</span></div>
         </div>
       </div>
       <div class="recipe-pop-result-row">
@@ -871,7 +988,7 @@ function openRecipePopover(itemId) {
         ${renderItemIconSvg(meta.id, 38)}
         <div class="recipe-pop-result-text">
           <span class="recipe-pop-result-name">★ ${meta.name}</span>
-          <span class="recipe-pop-result-sub">양쪽 생성기의 최고 단계(Lv.4) 두 종을 합쳐 완성</span>
+          <span class="recipe-pop-result-sub">활성 서로 다른 트리 Lv.${maxTier} 2종 합성 · <span style="white-space:nowrap;">필수 의뢰 ${state.sceneOrdersDone || 0}/${state.sceneOrdersRequired || 3}</span></span>
         </div>
       </div>
     `;
@@ -923,9 +1040,10 @@ function navigateBottomTab(tabName) {
   }
 
   // 열려 있는 모달 정리
-  dom.archiveModal.classList.add('hidden');
-  dom.settingsModal.classList.add('hidden');
-  dom.logModal.classList.add('hidden');
+  dom.archiveModal?.classList.add('hidden');
+  dom.settingsModal?.classList.add('hidden');
+  dom.logModal?.classList.add('hidden');
+  dom.inventoryModal?.classList.add('hidden');
 
   if (tabName === 'home') {
     dom.storyPane?.classList.remove('mobile-open');
@@ -970,23 +1088,47 @@ function resEnergyLabel(e) {
 
 function renderInspector() {
   if (!selectedKey || !state.board.cells[selectedKey]) {
+    const maxTier = state.sceneMaxTier || getMaxTierForLevel(state.level);
     dom.inspectorIcon.innerHTML = renderItemIconSvg(getSceneCrossId(getCurrentScene().id), 32);
-    dom.inspectorName.textContent = '생성기를 탭하여 아이템을 소환하세요';
-    dom.inspectorDesc.textContent = '같은 그림은 100% 합쳐집니다 · Lv.4 두 종을 크로스 머지하세요';
+    dom.inspectorName.textContent = '생성기를 탭해 아이템 소환';
+    dom.inspectorDesc.textContent = `같은 그림 머지 · Lv.${maxTier} 2종 크로스 결실`;
     dom.inspectorActions.innerHTML = '';
     return;
   }
 
   const cell = state.board.cells[selectedKey];
+
+  // 황금 버블 인스펙터
+  if (cell.id === 'bubble') {
+    const tMeta = getItemMeta(cell.targetId);
+    const remSec = Math.max(1, Math.ceil(((cell.expiresAt || Date.now()) - Date.now()) / 1000));
+    dom.inspectorIcon.innerHTML = renderItemIconSvg(cell.targetId, 34);
+    dom.inspectorName.textContent = `✨ 황금 버블 — ${tMeta?.name || ''}`;
+    dom.inspectorDesc.textContent = `${remSec}초 남음 · 은자로 복제하거나 터뜨려 은자 획득`;
+    dom.inspectorActions.innerHTML = `
+      <button class="vn-mini-btn accent" data-action="buy-bubble" type="button">복제 ${cell.costCoins}🪙</button>
+      <button class="vn-mini-btn" data-action="pop-bubble" type="button">+8🪙</button>
+    `;
+    return;
+  }
+
   const meta = getItemMeta(cell.id);
   if (!meta) return;
 
   dom.inspectorIcon.innerHTML = renderItemIconSvg(cell.id, 34);
 
+  // 봉인된 칸 인스펙터
+  if (cell.sealed) {
+    dom.inspectorName.textContent = `🔒 봉인됨 — ${meta.name}`;
+    dom.inspectorDesc.textContent = `같은 [${meta.name}]을 이 칸으로 합쳐 봉인을 해제하세요 (+15 XP)`;
+    dom.inspectorActions.innerHTML = '';
+    return;
+  }
+
   if (meta.kind === 'generator') {
-    const gLv = cell.genLevel || 1;
+    const gLv = Math.min(MAX_GENERATOR_LEVEL, Math.max(1, cell.genLevel || 1));
     const spec = GENERATOR_LEVELS[gLv];
-    dom.inspectorName.textContent = `${meta.name} (Lv.${gLv}/3)`;
+    dom.inspectorName.textContent = `${meta.name} (Lv.${gLv}/${MAX_GENERATOR_LEVEL})`;
     dom.inspectorDesc.textContent = `충전 ${cell.charges ?? spec.maxCharges}/${spec.maxCharges} · 쿨타임 ${spec.cooldownMs / 1000}초`;
     if (spec.upgradeCost) {
       dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="upgrade-gen" type="button">강화 ${spec.upgradeCost}🪙</button>`;
@@ -999,24 +1141,31 @@ function renderInspector() {
   if (meta.kind === 'energy') {
     dom.inspectorName.textContent = `${meta.name} (Lv.${meta.lv}/3)`;
     dom.inspectorDesc.textContent = `사용 시 에너지 +${meta.energyGain} · 같은 아이템과 합쳐 승급 가능`;
-    dom.inspectorActions.innerHTML = `<button class="vn-mini-btn accent" data-action="use-energy" type="button">수령 +${meta.energyGain}⚡</button>`;
+    dom.inspectorActions.innerHTML = `
+      <button class="vn-mini-btn" data-action="store-inv" type="button">창고</button>
+      <button class="vn-mini-btn accent" data-action="use-energy" type="button">수령 +${meta.energyGain}⚡</button>
+    `;
     return;
   }
 
   if (meta.kind === 'special') {
     dom.inspectorName.textContent = `★ ${meta.name}`;
-    dom.inspectorDesc.textContent = meta.desc || '상단 핵심 결실 의뢰에 납품하세요';
-    dom.inspectorActions.innerHTML = '';
+    dom.inspectorDesc.textContent = meta.desc || '필수 의뢰 완료 후 상단 핵심 결실에 납품하세요';
+    dom.inspectorActions.innerHTML = `<button class="vn-mini-btn" data-action="store-inv" type="button">창고 보관</button>`;
     return;
   }
 
+  const maxTier = state.sceneMaxTier || getMaxTierForLevel(state.level);
   const sellPrice = Math.max(4, Math.floor((meta.price || 10) * 0.5));
-  dom.inspectorName.textContent = `${meta.name} (${meta.treeName} Lv.${meta.lv}/${meta.maxLevel})`;
+  dom.inspectorName.textContent = `${meta.name} (${meta.treeName} Lv.${meta.lv}/${maxTier})`;
   dom.inspectorDesc.textContent =
-    meta.lv >= meta.maxLevel
-      ? '최고 단계! 다른 트리 Lv.4와 크로스 머지하거나 중복 정제 가능'
+    meta.lv >= maxTier
+      ? `최고 단계! 다른 트리 Lv.${maxTier}와 크로스 머지하거나 중복 정제 가능`
       : '같은 아이템과 합쳐 다음 단계로 승급';
-  dom.inspectorActions.innerHTML = `<button class="vn-mini-btn" data-action="sell-item" type="button">판매 +${sellPrice}🪙</button>`;
+  dom.inspectorActions.innerHTML = `
+    <button class="vn-mini-btn" data-action="store-inv" type="button">창고</button>
+    <button class="vn-mini-btn" data-action="sell-item" type="button">판매 +${sellPrice}🪙</button>
+  `;
 }
 
 function renderAll() {
@@ -1032,21 +1181,31 @@ function renderAll() {
 function openArchiveModal() {
   dom.archiveReader.classList.add('hidden');
   dom.archiveGrid.classList.remove('hidden');
-  dom.archiveSubtitle.textContent = `해금된 원작 장면: ${state.unlockedScenes.length} / ${STORY_SCENES.length} (클리어 시 영구 소장)`;
+  dom.archiveSubtitle.textContent = `해금된 원작 장면: ${state.unlockedScenes.length} / ${STORY_SCENES.length} (20챕터 · 60씬 완결판)`;
 
-  dom.archiveGrid.innerHTML = STORY_SCENES.map((sc) => {
+  let lastCh = -1;
+  const parts = [];
+  for (const sc of STORY_SCENES) {
+    if (sc.chapter !== lastCh) {
+      lastCh = sc.chapter;
+      const ch = getChapterById(sc.chapter);
+      parts.push(
+        `<div class="archive-chapter-header"><span>Ch.${ch.id} · ${ch.title}</span><span class="archive-ch-sub">${ch.episodes} · ${ch.levelRange || ''}</span></div>`
+      );
+    }
     const unlocked = state.unlockedScenes.includes(sc.id) || state.freePlayMode;
     const thumb = probedDomImages.get(sc.image) === true ? sc.image : getFallbackSceneDataUrl(sc);
-    return `
+    parts.push(`
       <div class="archive-card ${unlocked ? '' : 'locked'}" data-archive-scene="${sc.id}">
         <img class="archive-thumb" src="${thumb}" data-real-src="${sc.image}" alt="${sc.title}" />
         <div class="archive-meta">
-          <div class="archive-code">Ch.${sc.chapter} · ${sc.code} ${unlocked ? '✓ 해금' : '🔒 미해금'}</div>
+          <div class="archive-code">${sc.code} ${unlocked ? '✓ 해금' : '🔒 미해금'}</div>
           <div class="archive-title">${sc.title}</div>
         </div>
       </div>
-    `;
-  }).join('');
+    `);
+  }
+  dom.archiveGrid.innerHTML = parts.join('');
 
   // 아카이브 썸네일에도 2단계 실사 자동 교체 적용
   dom.archiveGrid.querySelectorAll('img[data-real-src]').forEach((img) => {
@@ -1128,10 +1287,87 @@ function applyTheme(theme) {
   renderer?.setTheme(next);
 }
 
+function openInventoryModal() {
+  const inv = state.inventory || [];
+  const cap = state.inventoryCapacity || INVENTORY_CONFIG.initialCapacity;
+  const q = state.giftQueue || [];
+
+  dom.invCapLabel.textContent = `임시 창고 (${inv.length} / ${cap}칸)`;
+  if (cap >= INVENTORY_CONFIG.maxCapacity) {
+    dom.btnExpandInventory.textContent = '최대 확장 완료';
+    dom.btnExpandInventory.disabled = true;
+  } else {
+    const cost = INVENTORY_CONFIG.expandCosts[Math.max(0, cap - INVENTORY_CONFIG.initialCapacity)] ?? 350;
+    dom.btnExpandInventory.textContent = `+1칸 확장 (${cost}🪙)`;
+    dom.btnExpandInventory.disabled = false;
+  }
+
+  const slots = [];
+  for (let i = 0; i < cap; i++) {
+    if (i < inv.length) {
+      const m = getItemMeta(inv[i].id);
+      slots.push(`
+        <button class="inv-slot" data-inv-index="${i}" type="button" title="클릭하여 보드로 꺼내기">
+          ${renderItemIconSvg(inv[i].id, 42)}
+          <span class="inv-slot-name">${m?.name || inv[i].id}</span>
+        </button>
+      `);
+    } else {
+      slots.push(`<div class="inv-slot empty"><span class="inv-slot-name">빈 칸</span></div>`);
+    }
+  }
+  dom.inventoryGrid.innerHTML = slots.join('');
+
+  dom.giftQueueLabel.textContent = `수령 대기함 (${q.length}개)`;
+  dom.btnClaimGift.disabled = q.length === 0;
+  dom.giftQueueGrid.innerHTML =
+    q.length === 0
+      ? `<div class="inv-slot empty" style="grid-column:span 4;aspect-ratio:auto;padding:12px;"><span class="inv-slot-name">대기 중인 보상이 없습니다</span></div>`
+      : q
+          .slice(0, 8)
+          .map((item) => {
+            const m = getItemMeta(item.id);
+            return `
+              <div class="inv-slot" data-claim-gift="1" title="클릭하여 보드로 꺼내기">
+                ${renderItemIconSvg(item.id, 40)}
+                <span class="inv-slot-name">${m?.name || item.id}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+  // Travel Town식 은퇴 생성기 명예 보관함 (5시즌 정보 포함)
+  const retired = Array.isArray(state.retiredTrees) ? state.retiredTrees : [];
+  const curSeason = getSeasonForLevel(state.level);
+  if (dom.retiredGenLabel) {
+    dom.retiredGenLabel.textContent = `은퇴한 생성기 (시즌 ${curSeason} 명예 보관함 · ${retired.length}/20)`;
+  }
+  if (dom.retiredGenGrid) {
+    dom.retiredGenGrid.innerHTML =
+      retired.length === 0
+        ? `<div class="inv-slot empty" style="grid-column:span 4;aspect-ratio:auto;padding:12px;"><span class="inv-slot-name">아직 은퇴한 생성기가 없습니다 (Lv.2부터 순차 은퇴)</span></div>`
+        : retired
+            .map((tKey) => {
+              const genId = `gen_${tKey}`;
+              const tm = getTreeMeta(tKey);
+              return `
+                <div class="inv-slot retired" title="${tm?.name || tKey} (은퇴 완료 · 의뢰 제외)">
+                  ${renderItemIconSvg(genId, 40)}
+                  <span class="inv-slot-name">${tm?.name || tKey}</span>
+                </div>
+              `;
+            })
+            .join('');
+  }
+
+  dom.inventoryModal?.classList.remove('hidden');
+}
+
 function openSettingsModal() {
   applyTheme(state.settings.theme || 'white');
-  dom.chkSfx.checked = state.settings.sfxEnabled !== false;
-  dom.chkHaptic.checked = state.settings.hapticEnabled !== false;
+  if (dom.chkSfx) dom.chkSfx.checked = state.settings.sfxEnabled !== false;
+  if (dom.chkHaptic) dom.chkHaptic.checked = state.settings.hapticEnabled !== false;
+  if (dom.chkProtectOrders) dom.chkProtectOrders.checked = state.settings.protectOrderItems !== false;
   dom.rngVolume.value = String(state.settings.sfxVolume ?? 0.7);
   dom.chkBgm.checked = state.settings.bgmEnabled !== false;
   dom.rngTypeSpeed.value = String(state.settings.typewriterSpeed ?? 22);
@@ -1147,6 +1383,31 @@ function openSettingsModal() {
 // ================== 이벤트 바인딩 & 부팅 ==================
 
 function bindEvents() {
+  // 테스트용 상단 레벨 선택 콤보박스 초기화 (Lv.1 ~ Lv.100 즉시 전환 · 20챕터 60씬 연동)
+  if (dom.testLevelSelect) {
+    dom.testLevelSelect.innerHTML = '';
+    for (let lv = 1; lv <= MAX_PLAYER_LEVEL; lv++) {
+      const season = getSeasonForLevel(lv);
+      const opt = document.createElement('option');
+      opt.value = String(lv);
+      opt.textContent = `Lv.${lv} · S${season}`;
+      dom.testLevelSelect.appendChild(opt);
+    }
+    dom.testLevelSelect.addEventListener('change', () => {
+      const targetLv = Math.min(MAX_PLAYER_LEVEL, Math.max(1, Number(dom.testLevelSelect.value) || 1));
+      const res = setPlayerLevelForTest(state, targetLv);
+      selectedKey = null;
+      renderer?.setSelectedKey(null);
+      renderer?.resize(state.board.cols, state.board.rows);
+      saveState(state);
+      renderAll();
+      const pat = BOARD_PATTERNS[state.boardPattern]?.label || '표준';
+      showToast(
+        `Lv.${targetLv} · ${res.scene.code} (${res.activeTrees.length}트리 · ${pat} · ${state.board.cols}×${state.board.rows})`
+      );
+    });
+  }
+
   // VN 대화창 클릭 및 키보드 진행 (모든 리스너 null-safe 가드)
   dom.vnTextBox?.addEventListener('click', advanceVn);
   dom.btnVnNext?.addEventListener('click', advanceVn);
@@ -1169,6 +1430,16 @@ function bindEvents() {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      closeRecipePopover();
+      [dom.archiveModal, dom.logModal, dom.settingsModal, dom.inventoryModal].forEach((m) => {
+        if (m && !m.classList.contains('hidden')) {
+          m.classList.add('hidden');
+          if (m === dom.archiveModal || m === dom.settingsModal) setActiveNavTab('home');
+        }
+      });
+      return;
+    }
     if (dom.vnPanel && !dom.vnPanel.classList.contains('hidden')) {
       if (e.code === 'Space' || e.code === 'Enter') {
         if (document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'INPUT') {
@@ -1228,6 +1499,44 @@ function bindEvents() {
         showToast(`에너지 +${res.nominal} 충전 완료!`);
         renderAll();
       }
+    } else if (act === 'buy-bubble') {
+      const res = buyBubble(state, selectedKey);
+      if (res.ok) {
+        saveState(state);
+        sfx.playCrossMerge();
+        renderer.syncState(state);
+        renderer.playMergeSparks(res.key, res.itemId, true);
+        showToast(`✨ 황금 버블 복제 성공! [${getItemMeta(res.itemId)?.name}] 획득 (-${res.cost}🪙)`);
+        renderAll();
+      } else {
+        sfx.playError();
+        showToast(`은자가 부족합니다 (${res.cost} 은자 필요)`);
+      }
+    } else if (act === 'pop-bubble') {
+      const res = popBubble(state, selectedKey);
+      if (res.ok) {
+        const prevKey = selectedKey;
+        selectedKey = null;
+        renderer.setSelectedKey(null);
+        saveState(state);
+        sfx.playTap();
+        renderer.playRewardBezier(prevKey, 'topRight', 0xf6dc8b);
+        showToast(`황금 버블 해제 (+${res.coins} 은자)`);
+        renderAll();
+      }
+    } else if (act === 'store-inv') {
+      const res = storeInInventory(state, selectedKey);
+      if (res.ok) {
+        selectedKey = null;
+        renderer.setSelectedKey(null);
+        saveState(state);
+        sfx.playTap();
+        showToast(`[${getItemMeta(res.itemId)?.name}]을(를) 황실 창고에 보관했습니다.`);
+        renderAll();
+      } else if (res.reason === 'full_inventory') {
+        sfx.playError();
+        showToast(`창고가 가득 찼습니다 (${res.cap}칸). 창고에서 칸을 확장할 수 있습니다.`);
+      }
     } else if (act === 'sell-item') {
       const res = sellBoardItem(state, selectedKey);
       if (res.ok) {
@@ -1243,10 +1552,49 @@ function bindEvents() {
     }
   });
 
-  // 자동 머지 & 보관함 & 에너지 충전
+  // 자동 머지 & 황실 창고 모달 & 에너지 충전
   dom.btnAutoMerge?.addEventListener('click', handleAutoMerge);
 
   dom.btnGiftQueue?.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.playTap();
+    openInventoryModal();
+  });
+
+  dom.inventoryGrid?.addEventListener('click', (e) => {
+    const slot = e.target.closest('[data-inv-index]');
+    if (!slot) return;
+    const idx = Number(slot.getAttribute('data-inv-index'));
+    const res = retrieveFromInventory(state, idx);
+    if (res.ok) {
+      saveState(state);
+      sfx.playSpawn();
+      renderer.syncState(state);
+      renderer.triggerBounce(res.key, 0.24, 0.28);
+      showToast(`[${getItemMeta(res.item.id)?.name}]을(를) 보드로 꺼냈습니다.`);
+      renderAll();
+      openInventoryModal();
+    } else if (res.reason === 'full_board') {
+      sfx.playError();
+      showToast('보드에 빈 칸이 없습니다.');
+    }
+  });
+
+  dom.btnExpandInventory?.addEventListener('click', () => {
+    const res = expandInventory(state);
+    if (res.ok) {
+      saveState(state);
+      sfx.playCrossMerge();
+      showToast(`황실 창고가 ${res.capacity}칸으로 확장되었습니다! (-${res.cost}🪙)`);
+      renderHud();
+      openInventoryModal();
+    } else if (res.reason === 'coins') {
+      sfx.playError();
+      showToast(`은자가 부족합니다 (${res.cost} 은자 필요)`);
+    }
+  });
+
+  const handleClaimGiftAction = () => {
     sfx.unlock();
     const res = claimGiftFromQueue(state);
     if (res.ok) {
@@ -1254,12 +1602,17 @@ function bindEvents() {
       sfx.playSpawn();
       renderer.syncState(state);
       renderer.triggerBounce(res.key, 0.25, 0.3);
-      showToast(`보관함에서 [${getItemMeta(res.item.id)?.name || '아이템'}] 배치 완료!`);
+      showToast(`수령 대기함에서 [${getItemMeta(res.item.id)?.name || '아이템'}] 배치 완료!`);
       renderAll();
+      openInventoryModal();
     } else if (res.reason === 'full') {
       sfx.playError();
       showToast('보드에 빈 칸이 없습니다.');
     }
+  };
+  dom.btnClaimGift?.addEventListener('click', handleClaimGiftAction);
+  dom.giftQueueGrid?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-claim-gift]')) handleClaimGiftAction();
   });
 
   dom.btnRefillEnergy?.addEventListener('click', () => {
@@ -1313,7 +1666,7 @@ function bindEvents() {
     });
   });
 
-  [dom.archiveModal, dom.logModal, dom.settingsModal].forEach((backdrop) => {
+  [dom.archiveModal, dom.logModal, dom.settingsModal, dom.inventoryModal].forEach((backdrop) => {
     backdrop?.addEventListener('click', (e) => {
       if (e.target === backdrop) {
         backdrop.classList.add('hidden');
@@ -1344,6 +1697,11 @@ function bindEvents() {
     sfx.configure(state.settings);
     saveState(state);
     if (dom.chkHaptic.checked) sfx.vibrate(18);
+  });
+  dom.chkProtectOrders?.addEventListener('change', () => {
+    state.settings.protectOrderItems = dom.chkProtectOrders.checked;
+    saveState(state);
+    showToast(dom.chkProtectOrders.checked ? '자동 머지 의뢰 보호 켜짐' : '자동 머지 의뢰 보호 꺼짐');
   });
   dom.rngVolume?.addEventListener('input', () => {
     state.settings.sfxVolume = Number(dom.rngVolume.value);
@@ -1427,7 +1785,7 @@ async function bootstrap() {
     ro.observe(dom.pixiMount);
   }
   window.addEventListener('resize', () => {
-    renderer?.resize(state.board.cols, state.board.rows);
+    requestAnimationFrame(() => renderer?.resize(state.board.cols, state.board.rows));
   });
 
   renderAll();
@@ -1445,18 +1803,27 @@ async function bootstrap() {
     dom.storyPane?.classList.remove('mobile-open');
   }
 
-  // 1초 주기 타이머: 오프라인/실시간 에너지 회복 & 생성기 쿨타임 UI 갱신
+  // 1초 주기 타이머: 오프라인/실시간 에너지 회복 · 생성기 쿨타임 · 황금 버블 만료 정산
   setInterval(() => {
     const now = Date.now();
     const energyGained = applyOfflineEnergyRegen(state, now);
     const cdRefreshed = refreshGeneratorCooldowns(state, now);
-    if (energyGained > 0 || cdRefreshed) {
+    const bubbleRes = tickBubbles(state, now);
+    if (energyGained > 0 || cdRefreshed || bubbleRes.poppedKeys.length > 0) {
       saveState(state);
     }
+    if (bubbleRes.poppedKeys.length > 0) {
+      if (selectedKey && bubbleRes.poppedKeys.includes(selectedKey)) {
+        selectedKey = null;
+        renderer?.setSelectedKey(null);
+      }
+      showToast(`황금 버블 만료 -> 은자 +${bubbleRes.coins} 획득!`);
+    }
     renderHud();
-    // 쿨타임 진행 중인 생성기가 있으면 보드 초 카운트 갱신
-    const hasCd = Object.values(state.board.cells).some((c) => c.cooldownEnd && c.cooldownEnd > now);
-    if (hasCd || cdRefreshed) {
+    const hasTimerCell = Object.values(state.board.cells).some(
+      (c) => (c.cooldownEnd && c.cooldownEnd > now) || c.id === 'bubble'
+    );
+    if (hasTimerCell || cdRefreshed || bubbleRes.poppedKeys.length > 0) {
       renderer?.syncState(state);
       renderInspector();
     }

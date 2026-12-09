@@ -7,16 +7,24 @@
 
 import {
   BACKUP_PREFIX,
+  BOARD_PATTERNS,
   ENERGY_CONFIG,
   GENERATOR_LEVELS,
+  INVENTORY_CONFIG,
+  MAX_GENERATOR_LEVEL,
   STATE_VERSION,
   STORAGE_KEY,
   calcLevelFromXp,
   getBoardSpecForLevel,
   getItemMeta,
+  getMaxTierForLevel,
+  getRequiredOrdersForScene,
+  getRollingTreeWindow,
+  getTreeMeta,
 } from './config.js';
 import {
   applyOfflineEnergyRegen,
+  applyRollingTreeProgression,
   ensureOrders,
   setupSceneBoard,
 } from './engine.js';
@@ -37,6 +45,8 @@ export function createInitialState() {
       cells: {},
     },
     giftQueue: [],
+    inventory: [],
+    inventoryCapacity: INVENTORY_CONFIG.initialCapacity,
     orders: [],
     discovered: ['energy_1'],
     settings: {
@@ -45,6 +55,7 @@ export function createInitialState() {
       sfxVolume: 0.7,
       bgmEnabled: true,
       hapticEnabled: true,
+      protectOrderItems: true,
       typewriterSpeed: 22,
     },
     stats: {
@@ -55,10 +66,16 @@ export function createInitialState() {
     // 스토리 & 아카이브 상태
     currentSceneIndex: 0,
     scenePhase: 'intro', // 'intro' | 'merge' | 'climax'
+    sceneMaxTier: 4,
+    sceneOrdersRequired: 3,
+    sceneOrdersDone: 0,
+    boardPattern: 'standard',
+    activeTrees: ['t01', 't02'],
+    retiredTrees: [],
     unlockedScenes: [],
     freePlayMode: false,
     freePlaySceneId: '1_1',
-    genLevels: { t1: 1, t2: 1 },
+    genLevels: {},
   };
 
   setupSceneBoard(state, 0, { resetPhase: 'intro', preserveEnergyItems: false });
@@ -77,9 +94,18 @@ export function normalizeState(raw) {
   const level = Math.max(1, calcLevelFromXp(xp));
   const spec = getBoardSpecForLevel(level);
 
-  const cols = Math.max(spec.cols, Math.min(8, Math.floor(Number(raw.board?.cols) || spec.cols)));
-  const rows = Math.max(spec.rows, Math.min(10, Math.floor(Number(raw.board?.rows) || spec.rows)));
+  // 보드 최대 규격 6×8 유지
+  const cols = Math.min(6, Math.max(spec.cols, Math.floor(Number(raw.board?.cols) || spec.cols)));
+  const rows = Math.min(8, Math.max(spec.rows, Math.floor(Number(raw.board?.rows) || spec.rows)));
 
+  const currentSceneIndex = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(Number(raw.currentSceneIndex) || 0)));
+  const curSc = STORY_SCENES[currentSceneIndex] || STORY_SCENES[0];
+  const validTiers = [4, 6, 7, 8];
+  const rawMaxTier = Number(raw.sceneMaxTier);
+  const sceneMaxTier = validTiers.includes(rawMaxTier) ? rawMaxTier : getMaxTierForLevel(level);
+  const sceneOrdersRequired = Math.max(1, Math.floor(Number(raw.sceneOrdersRequired) || getRequiredOrdersForScene(curSc.chapter, level)));
+
+  const win = getRollingTreeWindow(curSc.id, level);
   const state = {
     version: STATE_VERSION,
     xp,
@@ -91,6 +117,13 @@ export function normalizeState(raw) {
     giftQueue: Array.isArray(raw.giftQueue)
       ? raw.giftQueue.filter((item) => item && getItemMeta(item.id))
       : [],
+    inventory: Array.isArray(raw.inventory)
+      ? raw.inventory.filter((item) => item && getItemMeta(item.id))
+      : [],
+    inventoryCapacity: Math.min(
+      INVENTORY_CONFIG.maxCapacity,
+      Math.max(INVENTORY_CONFIG.initialCapacity, Math.floor(Number(raw.inventoryCapacity) || INVENTORY_CONFIG.initialCapacity))
+    ),
     orders: Array.isArray(raw.orders) ? raw.orders.filter((o) => o && Array.isArray(o.requires)) : [],
     discovered: Array.isArray(raw.discovered)
       ? Array.from(new Set(raw.discovered.filter((id) => getItemMeta(id))))
@@ -101,6 +134,7 @@ export function normalizeState(raw) {
       sfxVolume: Math.min(1, Math.max(0, Number(raw.settings?.sfxVolume ?? 0.7))),
       bgmEnabled: raw.settings?.bgmEnabled !== false,
       hapticEnabled: raw.settings?.hapticEnabled !== false,
+      protectOrderItems: raw.settings?.protectOrderItems !== false,
       typewriterSpeed: Math.min(60, Math.max(8, Number(raw.settings?.typewriterSpeed ?? 22))),
     },
     stats: {
@@ -108,25 +142,49 @@ export function normalizeState(raw) {
       totalCrossMerges: Math.max(0, Math.floor(Number(raw.stats?.totalCrossMerges) || 0)),
       ordersCompleted: Math.max(0, Math.floor(Number(raw.stats?.ordersCompleted) || 0)),
     },
-    currentSceneIndex: Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(Number(raw.currentSceneIndex) || 0))),
+    currentSceneIndex,
     scenePhase: ['intro', 'merge', 'climax'].includes(raw.scenePhase) ? raw.scenePhase : 'merge',
+    sceneMaxTier,
+    sceneOrdersRequired,
+    sceneOrdersDone: Math.max(0, Math.floor(Number(raw.sceneOrdersDone) || 0)),
+    boardPattern: BOARD_PATTERNS[raw.boardPattern] ? raw.boardPattern : (curSc.boardPattern || 'standard'),
+    activeTrees: Array.isArray(raw.activeTrees)
+      ? raw.activeTrees.filter((k) => Boolean(getTreeMeta(k)))
+      : [...win.active],
+    retiredTrees: Array.isArray(raw.retiredTrees)
+      ? raw.retiredTrees.filter((k) => Boolean(getTreeMeta(k)))
+      : [...win.retired],
     unlockedScenes: Array.isArray(raw.unlockedScenes) ? Array.from(new Set(raw.unlockedScenes)) : [],
     freePlayMode: Boolean(raw.freePlayMode),
     freePlaySceneId: STORY_SCENES.some((s) => s.id === raw.freePlaySceneId) ? raw.freePlaySceneId : '1_1',
-    genLevels: {
-      t1: Math.min(3, Math.max(1, Math.floor(Number(raw.genLevels?.t1) || 1))),
-      t2: Math.min(3, Math.max(1, Math.floor(Number(raw.genLevels?.t2) || 1))),
-    },
+    genLevels: raw.genLevels && typeof raw.genLevels === 'object' ? { ...raw.genLevels } : {},
   };
 
-  // 경계 보호(Clamping): 경계 밖 셀은 삭제하지 않고 giftQueue로 이관
+  // 경계 보호(Clamping): 경계 밖 셀은 삭제하지 않고 giftQueue로 이관 (봉인·버블 포함 보존)
   const rawCells = raw.board?.cells && typeof raw.board.cells === 'object' ? raw.board.cells : {};
   for (const [key, cell] of Object.entries(rawCells)) {
-    if (!cell || !getItemMeta(cell.id)) continue;
+    if (!cell) continue;
+    const parts = key.split(',').map(Number);
+    const r = parts[0];
+    const c = parts[1];
+    const inBounds = Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < rows && c >= 0 && c < cols;
+
+    if (cell.id === 'bubble' && getItemMeta(cell.targetId) && inBounds && Number(cell.expiresAt) > now) {
+      state.board.cells[`${r},${c}`] = {
+        id: 'bubble',
+        targetId: cell.targetId,
+        expiresAt: Number(cell.expiresAt),
+        costCoins: Math.max(10, Number(cell.costCoins) || 30),
+      };
+      continue;
+    }
+
+    if (!getItemMeta(cell.id)) continue;
     const meta = getItemMeta(cell.id);
     const cleaned = { id: cell.id };
+    if (cell.sealed) cleaned.sealed = true;
     if (meta.kind === 'generator') {
-      const gLv = Math.min(3, Math.max(1, Math.floor(Number(cell.genLevel) || 1)));
+      const gLv = Math.min(MAX_GENERATOR_LEVEL, Math.max(1, Math.floor(Number(cell.genLevel) || 1)));
       cleaned.genLevel = gLv;
       cleaned.charges = Number.isFinite(Number(cell.charges))
         ? Math.max(0, Math.min(GENERATOR_LEVELS[gLv].maxCharges, Number(cell.charges)))
@@ -134,21 +192,22 @@ export function normalizeState(raw) {
       cleaned.cooldownEnd = Number.isFinite(Number(cell.cooldownEnd)) ? Number(cell.cooldownEnd) : 0;
     }
 
-    const parts = key.split(',').map(Number);
-    const r = parts[0];
-    const c = parts[1];
-    if (Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < rows && c >= 0 && c < cols) {
+    if (inBounds) {
       state.board.cells[`${r},${c}`] = cleaned;
     } else {
+      delete cleaned.sealed;
       state.giftQueue.push(cleaned);
     }
   }
 
-  // 보드에 생성기가 하나도 없는 예외 상태 복구
-  const hasGenerator = Object.values(state.board.cells).some((c) => getItemMeta(c.id)?.kind === 'generator');
-  if (!hasGenerator) {
+  // 보드에 유효한 마스터 트리 생성기가 없거나 구버전(v1/v2) 세이브인 경우 현재 레벨·진행도 유지한 채 롤링 은퇴 보드로 마이그레이션
+  const hasMasterGen = Object.values(state.board.cells).some((c) => getItemMeta(c.id)?.kind === 'generator');
+  if (!hasMasterGen || Number(raw.version || 1) < STATE_VERSION) {
     setupSceneBoard(state, state.currentSceneIndex, { resetPhase: state.scenePhase, preserveEnergyItems: true });
   } else {
+    // 현재 레벨 롤링 윈도우와 보드·생성기·의뢰 정합성 자동 보정
+    applyRollingTreeProgression(state);
+    state.orders = state.orders.filter((o) => o.requires.every((id) => Boolean(getItemMeta(id))));
     ensureOrders(state);
   }
 

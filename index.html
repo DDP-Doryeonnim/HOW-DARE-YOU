@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=20261208p1" />
+  <link rel="stylesheet" href="./css/style.css?v=20261209v10" />
   <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
 </head>
 <body data-theme="white">
@@ -35,6 +35,10 @@
             <span id="xpText" class="xp-text">0/100</span>
           </div>
         </div>
+      </div>
+
+      <div class="hud-center">
+        <select id="testLevelSelect" class="test-level-select" aria-label="테스트용 레벨 선택" title="테스트용 레벨 즉시 이동"></select>
       </div>
 
       <div class="hud-right">
@@ -170,9 +174,9 @@
           </div>
 
           <div class="control-btns">
-            <button id="btnGiftQueue" class="btn-gift" type="button" disabled title="보관함에서 아이템 꺼내기">
-              <span>보관함</span>
-              <span id="giftCountBadge" class="gift-count">0</span>
+            <button id="btnGiftQueue" class="btn-gift" type="button" title="황실 보관 창고 및 수령 대기함 열기">
+              <span>창고</span>
+              <span id="giftCountBadge" class="gift-count">0/4</span>
             </button>
             <button id="btnAutoMerge" class="btn-auto-merge" type="button" title="승급 → 크로스 → 정제 3단계 우선순위 자동 머지">
               <span>✦ 자동 머지</span>
@@ -256,6 +260,10 @@
           <input id="chkHaptic" type="checkbox" checked />
         </div>
         <div class="setting-row">
+          <label for="chkProtectOrders">자동 머지 시 의뢰 필요 아이템 보호</label>
+          <input id="chkProtectOrders" type="checkbox" checked />
+        </div>
+        <div class="setting-row">
           <label for="rngVolume">효과음 음량</label>
           <input id="rngVolume" type="range" min="0" max="1" step="0.05" value="0.7" />
         </div>
@@ -290,6 +298,41 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=20261208p1"></script>
+  <!-- 모달 4: 황실 보관 창고 (임시 인벤토리 + 수령 대기함) -->
+  <div id="inventoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inventoryModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <h2 id="inventoryModalTitle">황실 보관 창고</h2>
+          <p id="inventorySubtitle" class="modal-sub">고단계 아이템을 잠시 보관하거나 클릭해 보드로 꺼낼 수 있습니다.</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="inventoryModal" type="button">✕</button>
+      </div>
+      <div class="inventory-body">
+        <div class="inv-section-head">
+          <span id="invCapLabel" class="inv-section-title">임시 창고 (0 / 4칸)</span>
+          <button id="btnExpandInventory" class="vn-mini-btn accent" type="button">+1칸 확장 (100🪙)</button>
+        </div>
+        <div id="inventoryGrid" class="inventory-grid"></div>
+
+        <hr class="modal-divider" />
+
+        <div class="inv-section-head">
+          <span id="giftQueueLabel" class="inv-section-title">수령 대기함 (0개)</span>
+          <button id="btnClaimGift" class="vn-mini-btn" type="button">앞 아이템 꺼내기</button>
+        </div>
+        <div id="giftQueueGrid" class="inventory-grid"></div>
+
+        <hr class="modal-divider" />
+
+        <div class="inv-section-head">
+          <span id="retiredGenLabel" class="inv-section-title">은퇴한 생성기 (명예 보관함 · 0/20)</span>
+        </div>
+        <div id="retiredGenGrid" class="inventory-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js?v=20261209v10"></script>
 </body>
 </html>

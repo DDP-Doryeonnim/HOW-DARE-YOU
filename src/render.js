@@ -8,362 +8,12 @@
  */
 
 import {
-  GENERATOR_LEVELS,
   getItemMeta,
   getTreeColorHex,
 } from './config.js';
 import { getItemArtCanvas, getItemDataUrl } from './art.js';
 import { getMergeResult } from './engine.js';
-import { CHARACTERS, getChapterById } from './story.js';
-
-let svgUidCounter = 1;
-
-// ================== 2.5D 궁중 아이콘 드로잉 유틸리티 ==================
-
-function drawShapePath(ctx, shape, s, hue, lv, isGen) {
-  const cMain = getTreeCssColor(hue, 68, isGen ? 42 : 48 + lv * 3);
-  const cLight = getTreeCssColor(hue, 78, isGen ? 64 : 68 + lv * 3);
-  const cDark = getTreeCssColor(hue, 65, 22);
-  const gold = '#f5d27a';
-  const goldDark = '#9e7426';
-
-  ctx.save();
-  ctx.translate(s / 2, s / 2);
-
-  // 바닥 그림자 (2.5D 입체감)
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.beginPath();
-  ctx.ellipse(0, s * 0.31, s * 0.31, s * 0.1, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (isGen) {
-    // 트리별 고유 3D 생성기 실루엣 (동일 가방 형태 금지, 안티-버그 #4)
-    const gBody = ctx.createLinearGradient(-s * 0.3, -s * 0.3, s * 0.3, s * 0.32);
-    gBody.addColorStop(0, cLight);
-    gBody.addColorStop(0.55, cMain);
-    gBody.addColorStop(1, cDark);
-
-    // 기단/몸체 (shape에 따라 함·항아리·족자통·옥궤·전술함으로 차별화)
-    ctx.fillStyle = gBody;
-    ctx.strokeStyle = gold;
-    ctx.lineWidth = 3.2;
-
-    if (shape === 'tea' || shape === 'herb' || shape === 'censer' || shape === 'goblet') {
-      // 궁중 청자/칠기 다기함 (팔각 항아리형)
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.24, -s * 0.2);
-      ctx.lineTo(s * 0.24, -s * 0.2);
-      ctx.lineTo(s * 0.34, 0.02 * s);
-      ctx.lineTo(s * 0.24, s * 0.28);
-      ctx.lineTo(-s * 0.24, s * 0.28);
-      ctx.lineTo(-s * 0.34, 0.02 * s);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // 뚜껑 꼭지
-      ctx.fillStyle = gold;
-      ctx.beginPath();
-      ctx.arc(0, -s * 0.28, s * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (shape === 'blade' || shape === 'shield' || shape === 'tally') {
-      // 병부·무기고 칠기 갑주함 (육각 방패형)
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.35);
-      ctx.lineTo(s * 0.32, -s * 0.18);
-      ctx.lineTo(s * 0.28, s * 0.18);
-      ctx.lineTo(0, s * 0.32);
-      ctx.lineTo(-s * 0.28, s * 0.18);
-      ctx.lineTo(-s * 0.32, -s * 0.18);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (shape === 'scroll' || shape === 'book' || shape === 'ledger') {
-      // 어서고 족자 서함 (원통형 금장 서통)
-      roundRect(ctx, -s * 0.31, -s * 0.24, s * 0.62, s * 0.5, 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = gold;
-      ctx.fillRect(-s * 0.31, -s * 0.05, s * 0.62, s * 0.08);
-    } else {
-      // 황실 옥궤 / 보석함 (사다리꼴 지붕형 보함)
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.27, -s * 0.26);
-      ctx.lineTo(s * 0.27, -s * 0.26);
-      ctx.lineTo(s * 0.35, -s * 0.08);
-      ctx.lineTo(s * 0.31, s * 0.27);
-      ctx.lineTo(-s * 0.31, s * 0.27);
-      ctx.lineTo(-s * 0.35, -s * 0.08);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // 중앙 금장 문양
-    ctx.fillStyle = gold;
-    ctx.strokeStyle = goldDark;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, s * 0.03, s * 0.13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 생성기 번개/생산 심볼
-    ctx.fillStyle = '#33160c';
-    ctx.font = `700 ${Math.round(s * 0.16)}px "Noto Serif KR", serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('勅', 0, s * 0.04);
-
-    ctx.restore();
-    return;
-  }
-
-  // 크로스 머지 핵심 결실 (황실 옥새/보패)
-  if (shape === 'cross') {
-    const grad = ctx.createRadialGradient(-s * 0.08, -s * 0.1, s * 0.04, 0, 0, s * 0.4);
-    grad.addColorStop(0, '#fff5c4');
-    grad.addColorStop(0.45, '#e8b948');
-    grad.addColorStop(0.85, '#9d1d2e');
-    grad.addColorStop(1, '#4c0b16');
-
-    // 외곽 팔각 후광
-    ctx.fillStyle = 'rgba(245, 210, 122, 0.28)';
-    drawStar(ctx, 0, 0, 8, s * 0.42, s * 0.29);
-    ctx.fill();
-
-    // 본체 황금 보패
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = '#fff0b3';
-    ctx.lineWidth = 3;
-    drawStar(ctx, 0, 0, 6, s * 0.34, s * 0.24);
-    ctx.fill();
-    ctx.stroke();
-
-    // 중앙 붉은 옥인
-    ctx.fillStyle = '#8e1326';
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffdf85';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fff5cc';
-    ctx.font = `700 ${Math.round(s * 0.17)}px "Noto Serif KR", serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('命', 0, 1);
-    ctx.restore();
-    return;
-  }
-
-  // 에너지 아이템
-  if (shape === 'energy') {
-    const gE = ctx.createRadialGradient(-s * 0.06, -s * 0.08, 3, 0, 0, s * 0.34);
-    gE.addColorStop(0, '#fff7cc');
-    gE.addColorStop(0.55, '#f2b830');
-    gE.addColorStop(1, '#b56312');
-    ctx.fillStyle = gE;
-    ctx.strokeStyle = '#fff1b0';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, s * (0.23 + lv * 0.035), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 번개 기운
-    ctx.fillStyle = '#4a1b05';
-    ctx.beginPath();
-    ctx.moveTo(s * 0.04, -s * 0.17);
-    ctx.lineTo(-s * 0.1, s * 0.02);
-    ctx.lineTo(0, s * 0.02);
-    ctx.lineTo(-s * 0.05, s * 0.18);
-    ctx.lineTo(s * 0.11, -s * 0.03);
-    ctx.lineTo(0, -s * 0.03);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  // 일반 트리 아이템 (Lv.1 ~ Lv.4 단계별 크기·장식·광택 상승)
-  const scale = 0.78 + lv * 0.065;
-  ctx.scale(scale, scale);
-
-  // Lv.3~4 뒤쪽 후광 링
-  if (lv >= 3) {
-    ctx.strokeStyle = lv === 4 ? 'rgba(245,210,122,0.85)' : 'rgba(255,255,255,0.38)';
-    ctx.lineWidth = lv === 4 ? 3 : 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 0.34, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  const grad = ctx.createLinearGradient(-s * 0.28, -s * 0.28, s * 0.28, s * 0.28);
-  grad.addColorStop(0, cLight);
-  grad.addColorStop(0.55, cMain);
-  grad.addColorStop(1, cDark);
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = lv >= 3 ? gold : 'rgba(255,244,214,0.8)';
-  ctx.lineWidth = lv >= 3 ? 2.8 : 2;
-
-  switch (shape) {
-    case 'scroll':
-    case 'book':
-    case 'ledger':
-      // 두루마리 / 고서
-      roundRect(ctx, -s * 0.28, -s * 0.2, s * 0.56, s * 0.4, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = gold;
-      ctx.fillRect(-s * 0.33, -s * 0.22, s * 0.08, s * 0.44);
-      ctx.fillRect(s * 0.25, -s * 0.22, s * 0.08, s * 0.44);
-      // 붉은 매듭
-      ctx.fillStyle = '#b91c2e';
-      ctx.fillRect(-s * 0.05, -s * 0.21, s * 0.1, s * 0.42);
-      break;
-
-    case 'tea':
-    case 'goblet':
-    case 'censer':
-      // 다기 / 옥잔 / 향로
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.26, -s * 0.16);
-      ctx.quadraticCurveTo(-s * 0.28, s * 0.22, 0, s * 0.24);
-      ctx.quadraticCurveTo(s * 0.28, s * 0.22, s * 0.26, -s * 0.16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // 잔 테두리 하이라이트
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(0, -s * 0.16, s * 0.24, s * 0.06, 0, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-
-    case 'seal':
-    case 'tally':
-    case 'crown':
-      // 인장 / 병부 / 면류관
-      roundRect(ctx, -s * 0.25, -s * 0.1, s * 0.5, s * 0.34, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.16, -s * 0.1);
-      ctx.lineTo(0, -s * 0.3);
-      ctx.lineTo(s * 0.16, -s * 0.1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-
-    case 'blade':
-    case 'shield':
-      // 검 / 방패
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.34);
-      ctx.lineTo(s * 0.18, -s * 0.08);
-      ctx.lineTo(s * 0.12, s * 0.26);
-      ctx.lineTo(0, s * 0.34);
-      ctx.lineTo(-s * 0.12, s * 0.26);
-      ctx.lineTo(-s * 0.18, -s * 0.08);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = gold;
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.24);
-      ctx.lineTo(0, s * 0.22);
-      ctx.stroke();
-      break;
-
-    case 'fan':
-    case 'knot':
-      // 비단 부채 / 동심결 매듭
-      ctx.beginPath();
-      ctx.moveTo(0, s * 0.24);
-      ctx.arc(0, s * 0.24, s * 0.42, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-
-    case 'jade':
-    case 'mirror':
-    case 'compass':
-      // 옥패 / 청동거울 / 나침반
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#1b1116';
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.09, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = gold;
-      ctx.stroke();
-      break;
-
-    case 'lantern':
-    case 'hourglass':
-      // 등불 / 모래시계
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s * 0.24, s * 0.29, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = gold;
-      ctx.fillRect(-s * 0.14, -s * 0.31, s * 0.28, s * 0.07);
-      ctx.fillRect(-s * 0.14, s * 0.24, s * 0.28, s * 0.07);
-      break;
-
-    default:
-      // 약초 / 벼이삭 (잎사귀형 보물)
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.32);
-      ctx.quadraticCurveTo(s * 0.32, -s * 0.05, 0, s * 0.3);
-      ctx.quadraticCurveTo(-s * 0.32, -s * 0.05, 0, -s * 0.32);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-  }
-
-  // 상단 광택 하이라이트
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
-  ctx.beginPath();
-  ctx.ellipse(-s * 0.08, -s * 0.12, s * 0.11, s * 0.05, -0.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
-  let rot = (Math.PI / 2) * 3;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outerR);
-  for (let i = 0; i < spikes; i++) {
-    ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
-    rot += step;
-    ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
-    rot += step;
-  }
-  ctx.closePath();
-}
+import { CHARACTERS, STORY_SCENES, getChapterById } from './story.js';
 
 /**
  * DOM용 2.5D 아이템 그림 이미지 태그 생성 (보드와 100% 동일한 개별 2.5D 그림 표시, 숫자/글씨 없음)
@@ -386,7 +36,7 @@ export function getFallbackSceneDataUrl(scene) {
   canvas.height = 360;
   const ctx = canvas.getContext('2d');
   const ch = getChapterById(scene.chapter);
-  const [p1, p2] = ch.palette;
+  const [p1, p2] = Array.isArray(ch?.palette) ? ch.palette : ['#5a1a28', '#d4af37'];
 
   const bg = ctx.createLinearGradient(0, 0, 640, 360);
   bg.addColorStop(0, '#130b10');
@@ -510,9 +160,8 @@ export class BoardRenderer {
     // 7레이어 컨테이너 (Z-Order 엄수)
     this.layers = {};
 
-    // 텍스처 캐시 (2단계 무깜빡임 파이프라인)
+    // 텍스처 캐시 (고유 2.5D 일러스트 즉시 캐싱)
     this.textures = new Map();
-    this.probedAssets = new Set();
 
     // 보드 기하 캐시 (0px 흔들림 리사이즈 가드)
     this.lastW = 0;
@@ -597,26 +246,16 @@ export class BoardRenderer {
   }
 
   /**
-   * 2단계 무깜빡임 텍스처 로더:
-   * 1단계: 아이템별 고유 2.5D 일러스트 캔버스 즉시 프리로드
-   * 2단계: 외부 PNG 1회 비동기 프로브 -> 200 OK 시 bounceT 유지한 채 인플레이스 교체
+   * 아이템별 고유 2.5D 일러스트 캔버스 텍스처 로더 (즉시 무깜빡임 캐싱)
    */
   getTextureForItem(itemId) {
     if (this.textures.has(itemId)) {
       return this.textures.get(itemId);
     }
     const PIXI = window.PIXI;
-    const meta = getItemMeta(itemId);
     const canvas = getItemArtCanvas(itemId);
-
     const tex = PIXI.Texture.from(canvas);
     this.textures.set(itemId, tex);
-
-    // 2단계: 백그라운드 외부 PNG 1회 프로브
-    if (meta && meta.assetPath && !this.probedAssets.has(itemId)) {
-      this.probedAssets.add(itemId);
-      this._probeExternalItemTexture(itemId, meta.assetPath);
-    }
     return tex;
   }
 
@@ -629,31 +268,6 @@ export class BoardRenderer {
       const gridH = this.lastRows * this.cellSize + (this.lastRows - 1) * this.pad;
       this._redrawStaticBoard(this.lastCols, this.lastRows, gridW, gridH);
       this._redrawHighlights();
-    }
-  }
-
-  async _probeExternalItemTexture(itemId, assetPath) {
-    try {
-      const resp = await fetch(assetPath, { method: 'HEAD' });
-      if (!resp.ok) return;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
-        img.src = assetPath;
-      });
-      if (!this.ready || !window.PIXI) return;
-      const newTex = window.PIXI.Texture.from(img);
-      this.textures.set(itemId, newTex);
-      // 진행 중인 bounceT 상태를 보존하며 인플레이스 텍스처 교체
-      for (const view of this.cellViews.values()) {
-        if (view.id === itemId && view.sprite) {
-          view.sprite.texture = newTex;
-        }
-      }
-    } catch (_) {
-      // 미존재 시 내장 2.5D 텍스처 유지 (무깜빡임)
     }
   }
 
@@ -699,6 +313,8 @@ export class BoardRenderer {
     if (this.latestState) {
       this.syncState(this.latestState, true);
     }
+    // 리사이즈 직후 WebGL/Canvas 버퍼가 비어 보이는 1프레임 백지 현상 방지
+    this.app.render();
   }
 
   _redrawStaticBoard(cols, rows, gridW, gridH) {
@@ -793,26 +409,28 @@ export class BoardRenderer {
     const iconSize = Math.floor(this.cellSize * 0.9);
 
     for (const [key, cell] of Object.entries(cells)) {
-      const meta = getItemMeta(cell.id);
+      const isBubble = cell.id === 'bubble';
+      const displayId = isBubble ? cell.targetId : cell.id;
+      const meta = getItemMeta(displayId);
       if (!meta) continue;
       const pos = this.getCellCenter(key);
       let view = this.cellViews.get(key);
 
       if (!view) {
         const container = new PIXI.Container();
-        const sprite = new PIXI.Sprite(this.getTextureForItem(cell.id));
+        const sprite = new PIXI.Sprite(this.getTextureForItem(displayId));
         sprite.anchor.set(0.5);
         sprite.width = iconSize;
         sprite.height = iconSize;
         container.addChild(sprite);
 
-        // 등급/단계 배지 (우측 하단)
+        // 봉인/버블 전용 오버레이 그래픽
         const badgeBg = new PIXI.Graphics();
         const badgeText = new PIXI.Text({
           text: '',
           style: {
             fontFamily: 'Noto Serif KR, serif',
-            fontSize: Math.max(9, Math.floor(this.cellSize * 0.19)),
+            fontSize: Math.max(9, Math.floor(this.cellSize * 0.2)),
             fontWeight: '700',
             fill: 0xfff7df,
           },
@@ -821,12 +439,12 @@ export class BoardRenderer {
         container.addChild(badgeBg);
         container.addChild(badgeText);
 
-        // 생성기 충전량/쿨타임 표시
+        // 생성기 쿨타임 / 버블 남은 초 표시
         const subText = new PIXI.Text({
           text: '',
           style: {
             fontFamily: 'Noto Sans KR, sans-serif',
-            fontSize: Math.max(9, Math.floor(this.cellSize * 0.18)),
+            fontSize: Math.max(9, Math.floor(this.cellSize * 0.19)),
             fontWeight: '700',
             fill: 0xffe49c,
             stroke: { color: 0x16090d, width: 2.5 },
@@ -842,7 +460,7 @@ export class BoardRenderer {
           badgeBg,
           badgeText,
           subText,
-          id: cell.id,
+          id: displayId,
           baseScaleX: sprite.scale.x,
           baseScaleY: sprite.scale.y,
           bounceT: 0,
@@ -850,9 +468,9 @@ export class BoardRenderer {
           bounceAmp: 0.22,
         };
         this.cellViews.set(key, view);
-      } else if (view.id !== cell.id) {
-        view.id = cell.id;
-        view.sprite.texture = this.getTextureForItem(cell.id);
+      } else if (view.id !== displayId) {
+        view.id = displayId;
+        view.sprite.texture = this.getTextureForItem(displayId);
         view.sprite.width = iconSize;
         view.sprite.height = iconSize;
         view.baseScaleX = view.sprite.scale.x;
@@ -868,12 +486,38 @@ export class BoardRenderer {
       view.container.y = pos.y;
       view.container.visible = !(this.pointer.dragging && this.pointer.fromKey === key);
 
-      // 머지 아이템 숫자 배지 전면 제거 (순수 2.5D 그림 중심 UI)
+      // 머지 아이템 숫자 배지 전면 제거 · 봉인/버블 전용 시각 효과만 렌더링
       view.badgeBg.clear();
       view.badgeText.text = '';
+      const half = this.cellSize * 0.44;
 
-      // 생성기만 쿨타임 중일 때 남은 초를 표시 (평상시에도 숫자 과밀 제거)
-      if (meta.kind === 'generator') {
+      if (isBubble) {
+        // 황금 버블 유리막 + 남은 초 카운트
+        view.sprite.alpha = 0.86;
+        view.badgeBg.circle(0, 0, half);
+        view.badgeBg.fill({ color: 0xffe694, alpha: 0.24 });
+        view.badgeBg.stroke({ color: 0xf5c542, width: 2.2, alpha: 0.95 });
+        view.badgeBg.circle(-half * 0.36, -half * 0.36, half * 0.18);
+        view.badgeBg.fill({ color: 0xffffff, alpha: 0.65 });
+        const remSec = Math.max(1, Math.ceil(((cell.expiresAt || now) - now) / 1000));
+        view.subText.visible = true;
+        view.subText.x = 0;
+        view.subText.y = half * 0.62;
+        view.subText.text = `${remSec}s`;
+      } else if (cell.sealed) {
+        // 금실 봉인 타일 (반투명 + 금빛 X자 봉인끈 + 자물쇠 아이콘)
+        view.sprite.alpha = 0.52;
+        view.badgeBg.roundRect(-half, -half, half * 2, half * 2, 8);
+        view.badgeBg.fill({ color: 0x3b2128, alpha: 0.28 });
+        view.badgeBg.stroke({ color: 0xd4af37, width: 1.8, alpha: 0.85 });
+        view.badgeBg.moveTo(-half + 4, -half + 4).lineTo(half - 4, half - 4);
+        view.badgeBg.moveTo(half - 4, -half + 4).lineTo(-half + 4, half - 4);
+        view.badgeBg.stroke({ color: 0xe6c365, width: 1.4, alpha: 0.65 });
+        view.badgeText.text = '🔒';
+        view.badgeText.x = half * 0.56;
+        view.badgeText.y = -half * 0.56;
+        view.subText.visible = false;
+      } else if (meta.kind === 'generator') {
         const isCd = cell.cooldownEnd && cell.cooldownEnd > now;
         if (isCd) {
           const sec = Math.max(1, Math.ceil((cell.cooldownEnd - now) / 1000));
@@ -891,11 +535,14 @@ export class BoardRenderer {
         view.sprite.alpha = 1;
       }
 
-      // 레이어 4: Lv.4 / 크로스 결실 / 준비된 생성기 오라
+      // 레이어 4: 최고 단계 / 크로스 결실 / 준비된 생성기 오라
+      const maxTier = state.sceneMaxTier || 4;
       const needsAura =
-        meta.kind === 'special' ||
-        (meta.kind === 'item' && meta.lv >= meta.maxLevel) ||
-        (meta.kind === 'generator' && !(cell.cooldownEnd && cell.cooldownEnd > now));
+        !isBubble &&
+        !cell.sealed &&
+        (meta.kind === 'special' ||
+          (meta.kind === 'item' && meta.lv >= maxTier) ||
+          (meta.kind === 'generator' && !(cell.cooldownEnd && cell.cooldownEnd > now)));
 
       if (needsAura) {
         let aura = this.auraViews.get(key);
@@ -1138,7 +785,8 @@ export class BoardRenderer {
   _startDrag() {
     if (!this.latestState || !this.pointer.fromKey) return;
     const srcCell = this.latestState.board.cells[this.pointer.fromKey];
-    if (!srcCell) return;
+    // 봉인된 칸이나 황금 버블은 드래그 불가
+    if (!srcCell || srcCell.sealed || srcCell.id === 'bubble') return;
 
     this.pointer.dragging = true;
     const view = this.cellViews.get(this.pointer.fromKey);
@@ -1157,11 +805,22 @@ export class BoardRenderer {
     this.layers.dragLayer.addChild(dragSprite);
     this.pointer.dragSprite = dragSprite;
 
-    // 드래그 시작 즉시 보드 전체에서 유효 머지 대상 하이라이트 탐색
+    // 드래그 시작 즉시 보드 전체에서 유효 머지 대상(봉인 해제 + 동적 크로스 머지 포함) 하이라이트 탐색
+    const maxTier = this.latestState.sceneMaxTier || 4;
+    const activeSceneId = this.latestState.freePlayMode
+      ? this.latestState.freePlaySceneId
+      : STORY_SCENES[this.latestState.currentSceneIndex || 0]?.id || '1_1';
     this.pointer.mergeTargets.clear();
     for (const [k, cell] of Object.entries(this.latestState.board.cells)) {
-      if (k === this.pointer.fromKey || !cell) continue;
-      const res = getMergeResult(srcCell.id, cell.id, this.latestState.level);
+      if (k === this.pointer.fromKey || !cell || cell.id === 'bubble') continue;
+      const res = getMergeResult(
+        srcCell.id,
+        cell.id,
+        this.latestState.level,
+        maxTier,
+        activeSceneId,
+        this.latestState.activeTrees
+      );
       if (res && !res.locked) {
         this.pointer.mergeTargets.add(k);
       }
