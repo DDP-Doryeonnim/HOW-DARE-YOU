@@ -9,8 +9,8 @@
  * - 보드 최대 규격 6×8 유지 / 황실 창고 최대 12칸
  */
 
-import { STORY_SCENES } from './story.js';
-import { MASTER_TREES, getSceneTreePool } from './trees.js';
+import { STORY_SCENES } from './story.js?v=20261209v13';
+import { MASTER_TREES, getSceneTreePool } from './trees.js?v=20261209v13';
 
 export const STATE_VERSION = 4;
 export const MAX_PLAYER_LEVEL = 100;

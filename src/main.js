@@ -23,7 +23,7 @@ import {
   getTreeMeta,
   getUnlockLevelForSceneIndex,
   getXpProgress,
-} from './config.js';
+} from './config.js?v=20261209v13';
 import {
   activateGenerator,
   applyOfflineEnergyRegen,
@@ -47,26 +47,26 @@ import {
   storeInInventory,
   tickBubbles,
   upgradeGenerator,
-} from './engine.js';
+} from './engine.js?v=20261209v13';
 import {
   BoardRenderer,
   getFallbackPortraitDataUrl,
   getFallbackSceneDataUrl,
   renderItemIconSvg,
-} from './render.js';
-import { sfx } from './sfx.js';
+} from './render.js?v=20261209v13';
+import { sfx } from './sfx.js?v=20261209v13';
 import {
   exportBackupCode,
   importBackupCode,
   loadState,
   resetState,
   saveState,
-} from './store.js';
+} from './store.js?v=20261209v13';
 import {
   CHARACTERS,
   STORY_SCENES,
   getChapterById,
-} from './story.js';
+} from './story.js?v=20261209v13';
 
 // ================== 앱 전역 상태 ==================
 let state = loadState();
@@ -1807,8 +1807,10 @@ function bindEvents() {
     selectedKey = null;
     renderer.setSelectedKey(null);
     applyTheme(state.settings.theme || 'white');
+    applyVnFontSize(state.settings.vnFontSize || 'normal');
     sfx.configure(state.settings);
-    dom.settingsModal.classList.add('hidden');
+    dom.settingsModal?.classList.add('hidden');
+    renderer?.resize(state.board.cols, state.board.rows);
     renderAll();
     startVnSequence(getCurrentScene().intro);
     showToast('세이브가 초기화되었습니다. Scene 1-1부터 다시 시작합니다.');

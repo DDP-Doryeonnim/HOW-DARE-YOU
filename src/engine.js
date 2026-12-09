@@ -31,8 +31,8 @@ import {
   getSceneCrossId,
   getTargetSceneIndexForLevel,
   getXpForLevel,
-} from './config.js';
-import { STORY_SCENES } from './story.js';
+} from './config.js?v=20261209v13';
+import { STORY_SCENES } from './story.js?v=20261209v13';
 
 // ================== 1. 오프라인 에너지 복원 & 단조 보호 ==================
 

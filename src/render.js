@@ -10,10 +10,10 @@
 import {
   getItemMeta,
   getTreeColorHex,
-} from './config.js';
-import { getItemArtCanvas, getItemDataUrl } from './art.js';
-import { getMergeResult } from './engine.js';
-import { CHARACTERS, STORY_SCENES, getChapterById } from './story.js';
+} from './config.js?v=20261209v13';
+import { getItemArtCanvas, getItemDataUrl } from './art.js?v=20261209v13';
+import { getMergeResult } from './engine.js?v=20261209v13';
+import { CHARACTERS, STORY_SCENES, getChapterById } from './story.js?v=20261209v13';
 
 /**
  * DOM용 2.5D 아이템 그림 이미지 태그 생성 (보드와 100% 동일한 개별 2.5D 그림 표시, 숫자/글씨 없음)

@@ -5,8 +5,8 @@
  * - 보드(PixiJS 캔버스)와 의뢰 바/인스펙터(DOM <img>)가 100% 동일한 2.5D 이미지를 공유합니다.
  */
 
-import { getItemMeta, getTreeCssColor } from './config.js';
-import { ART_ID_SPECS, PALETTE_HUES } from './art_specs.js';
+import { getItemMeta, getTreeCssColor } from './config.js?v=20261209v13';
+import { ART_ID_SPECS, PALETTE_HUES } from './art_specs.js?v=20261209v13';
 
 const canvasCache = new Map();
 const dataUrlCache = new Map();

@@ -5,9 +5,9 @@
  * - 씬당 12~14줄(총 720줄+) 장편 비주얼 노벨 대사 + 60장 고화질 스틸컷 1:1 매칭
  */
 
-import { SCENES_PART1 } from './story_part1.js';
-import { SCENES_PART2 } from './story_part2.js';
-import { SCENES_PART3 } from './story_part3.js';
+import { SCENES_PART1 } from './story_part1.js?v=20261209v13';
+import { SCENES_PART2 } from './story_part2.js?v=20261209v13';
+import { SCENES_PART3 } from './story_part3.js?v=20261209v13';
 
 export const CHARACTERS = {
   hahudam: {

@@ -22,14 +22,14 @@ import {
   getRollingTreeWindow,
   getTargetSceneIndexForLevel,
   getTreeMeta,
-} from './config.js';
+} from './config.js?v=20261209v13';
 import {
   applyOfflineEnergyRegen,
   applyRollingTreeProgression,
   ensureOrders,
   setupSceneBoard,
-} from './engine.js';
-import { STORY_SCENES } from './story.js';
+} from './engine.js?v=20261209v13';
+import { STORY_SCENES } from './story.js?v=20261209v13';
 
 export function createInitialState() {
   const now = Date.now();
